@@ -1,0 +1,152 @@
+erDiagram
+    USER ||--o{ SESSION : has
+    USER ||--o{ SCAN_JOB : triggers
+    USER ||--o{ ALERT : acknowledges
+    SCAN_JOB ||--|{ SCANNER_RUN : consists_of
+    SCAN_JOB ||--o{ FINDING : produces
+    ASSET ||--o{ FINDING : has
+    ASSET ||--o{ GRAPH_NODE : represented_by
+    FINDING ||--o{ GRAPH_NODE : represented_by
+    GRAPH_NODE ||--o{ GRAPH_EDGE : source
+    GRAPH_NODE ||--o{ GRAPH_EDGE : target
+    CORRELATION_RULE ||--o{ GRAPH_EDGE : produces
+    CORRELATION_RULE ||--o{ ATTACK_PATH : matched_by
+    ASSET ||--o{ ATTACK_PATH : primary_asset
+    ATTACK_PATH ||--|{ ATTACK_PATH_EDGE : ordered_steps
+    GRAPH_EDGE ||--o{ ATTACK_PATH_EDGE : used_in
+    ATTACK_PATH ||--o{ ATTACK_PATH_TECHNIQUE : labelled_with
+    MITRE_TECHNIQUE ||--o{ ATTACK_PATH_TECHNIQUE : applies_to
+    ATTACK_PATH ||--o{ ALERT : raises
+    FINDING ||--o{ ALERT : raises
+    ATTACK_PATH ||--o{ LLM_EXPLANATION : explained_by
+    FINDING ||--o{ LLM_EXPLANATION : explained_by
+
+    USER {
+        uuid id PK
+        string email UK
+        string password_hash
+        string role "admin or analyst"
+        timestamp created_at
+    }
+    SESSION {
+        uuid id PK
+        uuid user_id FK
+        string token_hash
+        timestamp created_at
+        timestamp expires_at
+    }
+    ASSET {
+        uuid id PK
+        string asset_type "image, workload, service_account, role, namespace, node"
+        string name
+        string namespace
+        string cluster_ref
+        string k8s_uid "pod or object UID"
+        string image_digest "null unless asset is an image or workload"
+        timestamp first_seen
+        timestamp last_seen
+    }
+    SCAN_JOB {
+        uuid id PK
+        uuid triggered_by FK
+        string job_type
+        string status "queued, running, completed, partial, failed"
+        timestamp started_at
+        timestamp finished_at
+    }
+    SCANNER_RUN {
+        uuid id PK
+        uuid scan_job_id FK
+        string scanner "trivy or kubescape"
+        string status
+        string error_message "null on success"
+        timestamp started_at
+        timestamp finished_at
+    }
+    FINDING {
+        uuid id PK
+        uuid scan_job_id FK "null for runtime findings"
+        uuid asset_id FK
+        string source "trivy, kubescape or runtime"
+        string finding_type
+        string severity
+        float raw_score
+        json detail
+        string pod_uid "runtime findings only"
+        timestamp event_time "runtime findings only"
+        timestamp detected_at
+    }
+    GRAPH_NODE {
+        uuid id PK
+        uuid asset_id FK "null if node comes from a finding"
+        uuid finding_id FK "null if node comes from an asset"
+        string node_type
+    }
+    GRAPH_EDGE {
+        uuid id PK
+        uuid source_node_id FK
+        uuid target_node_id FK
+        uuid rule_id FK "null for structural edges"
+        string relation_type
+        float confidence
+    }
+    CORRELATION_RULE {
+        uuid id PK
+        string rule_code UK "R1 to R7"
+        string rule_name
+        string rule_type "static or runtime"
+        string description
+        json pattern_definition
+        timestamp created_at
+    }
+    ATTACK_PATH {
+        uuid id PK
+        uuid rule_id FK
+        uuid primary_asset_id FK
+        string fingerprint UK "hash of rule, assets and edges"
+        string evidence_level "potential, corroborated or confirmed"
+        float risk_score
+        json score_breakdown
+        string status "open, resolved or suppressed"
+        timestamp created_at
+        timestamp updated_at
+    }
+    ATTACK_PATH_EDGE {
+        uuid attack_path_id PK, FK
+        uuid graph_edge_id PK, FK
+        int step_order
+    }
+    MITRE_TECHNIQUE {
+        string id PK "for example T1190"
+        string name
+        string tactic
+        string matrix "enterprise or containers"
+    }
+    ATTACK_PATH_TECHNIQUE {
+        uuid attack_path_id PK, FK
+        string technique_id PK, FK
+    }
+    ALERT {
+        uuid id PK
+        uuid attack_path_id FK "null if alert is for a standalone finding"
+        uuid finding_id FK "null if alert is for a path"
+        uuid acknowledged_by FK
+        string severity
+        string message
+        string channel
+        string delivery_status
+        boolean acknowledged
+        timestamp created_at
+    }
+    LLM_EXPLANATION {
+        uuid id PK
+        uuid attack_path_id FK "null if for a standalone finding"
+        uuid finding_id FK "null if for a path"
+        string model_name
+        string prompt_used
+        string explanation_text
+        json cited_evidence_ids
+        string validation_status "valid, invalid or error"
+        boolean is_fallback
+        timestamp generated_at
+    }

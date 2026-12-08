@@ -1,0 +1,169 @@
+[
+  {
+    "SchemaVersion": 2,
+    "ArtifactName": "vulnerable-web:1.0",
+    "ArtifactType": "container_image",
+    "Metadata": {
+      "RepoTags": ["vulnerable-web:1.0"],
+      "RepoDigests": ["vulnerable-web@sha256:web111222333444555666777888999aaabbbcccdddeeefff000111222333444555"],
+      "ImageConfig": {
+        "architecture": "amd64",
+        "os": "linux"
+      }
+    },
+    "Results": [
+      {
+        "Target": "vulnerable-web:1.0 (debian 11.6)",
+        "Class": "os-pkgs",
+        "Type": "debian",
+        "Vulnerabilities": [
+          {
+            "VulnerabilityID": "CVE-2023-38606",
+            "PkgName": "openssl",
+            "InstalledVersion": "1.1.1n-0+deb11u4",
+            "FixedVersion": "1.1.1n-0+deb11u5",
+            "Severity": "CRITICAL",
+            "CVSS": {
+              "nvd": {
+                "V3Score": 9.8,
+                "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+              }
+            },
+            "Title": "openssl: Remote Code Execution flaw in certificate parsing"
+          },
+          {
+            "VulnerabilityID": "CVE-2023-38606",
+            "PkgName": "openssl",
+            "InstalledVersion": "1.1.1n-0+deb11u4",
+            "FixedVersion": "1.1.1n-0+deb11u5",
+            "Severity": "HIGH",
+            "CVSS": {
+              "nvd": {
+                "V3Score": 7.5,
+                "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+              }
+            },
+            "Title": "openssl: Duplicate lower score entry for deduplication testing"
+          },
+          {
+            "VulnerabilityID": "CVE-2023-26159",
+            "PkgName": "follow-redirects",
+            "InstalledVersion": "1.15.3",
+            "FixedVersion": "1.15.4",
+            "Severity": "HIGH",
+            "CVSS": {
+              "nvd": {
+                "V3Score": 7.5,
+                "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+              }
+            },
+            "Title": "follow-redirects: Improper input validation leads to authorization bypass"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "SchemaVersion": 2,
+    "ArtifactName": "sys-agent:0.9",
+    "ArtifactType": "container_image",
+    "Metadata": {
+      "RepoTags": ["sys-agent:0.9"],
+      "RepoDigests": ["sys-agent@sha256:sys222333444555666777888999aaabbbcccdddeeefff000111222333444555666"],
+      "ImageConfig": {
+        "architecture": "amd64",
+        "os": "linux"
+      }
+    },
+    "Results": [
+      {
+        "Target": "sys-agent:0.9 (alpine 3.16)",
+        "Class": "os-pkgs",
+        "Type": "alpine",
+        "Vulnerabilities": [
+          {
+            "VulnerabilityID": "CVE-2022-42889",
+            "PkgName": "commons-text",
+            "InstalledVersion": "1.9",
+            "FixedVersion": "1.10.0",
+            "Severity": "HIGH",
+            "CVSS": {
+              "nvd": {
+                "V3Score": 8.8,
+                "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"
+              }
+            },
+            "Title": "commons-text: Arbitrary code execution via variable interpolation (Text4Shell)"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "SchemaVersion": 2,
+    "ArtifactName": "ops-tool:2.0",
+    "ArtifactType": "container_image",
+    "Metadata": {
+      "RepoTags": ["ops-tool:2.0"],
+      "RepoDigests": ["ops-tool@sha256:ops333444555666777888999aaabbbcccdddeeefff000111222333444555666777"],
+      "ImageConfig": {
+        "architecture": "amd64",
+        "os": "linux"
+      }
+    },
+    "Results": [
+      {
+        "Target": "ops-tool:2.0 (debian 12)",
+        "Class": "os-pkgs",
+        "Type": "debian",
+        "Vulnerabilities": [
+          {
+            "VulnerabilityID": "CVE-2023-44487",
+            "PkgName": "nghttp2",
+            "InstalledVersion": "1.52.0",
+            "FixedVersion": "1.52.0-1+deb12u1",
+            "Severity": "HIGH",
+            "CVSS": {
+              "nvd": {
+                "V3Score": 7.5,
+                "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"
+              }
+            },
+            "Title": "nghttp2: HTTP/2 Rapid Reset denial of service"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "SchemaVersion": 2,
+    "ArtifactName": "clean-nginx:1.25",
+    "ArtifactType": "container_image",
+    "Metadata": {
+      "RepoTags": ["clean-nginx:1.25"],
+      "RepoDigests": ["clean-nginx@sha256:clean444555666777888999aaabbbcccdddeeefff000111222333444555666777888"]
+    },
+    "Results": [
+      {
+        "Target": "clean-nginx:1.25 (debian 12)",
+        "Class": "os-pkgs",
+        "Type": "debian",
+        "Vulnerabilities": [
+          {
+            "VulnerabilityID": "CVE-2023-0001",
+            "PkgName": "zlib",
+            "InstalledVersion": "1.2.13",
+            "FixedVersion": "1.2.13-1",
+            "Severity": "LOW",
+            "CVSS": {
+              "nvd": {
+                "V3Score": 2.1
+              }
+            },
+            "Title": "Minor non-exploitable memory bug"
+          }
+        ]
+      }
+    ]
+  }
+]

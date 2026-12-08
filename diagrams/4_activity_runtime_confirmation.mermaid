@@ -1,0 +1,25 @@
+flowchart TD
+    S([Start: raw runtime event]) --> F{"Event type used by rules R6 or R7?"}
+    F -- No --> DROP["Discard event"] --> FIN([End])
+    F -- Yes --> N["Normalize: pod UID, namespace, node, event timestamp"]
+    N --> ST["Store as runtime Finding linked to Asset"]
+    ST --> OP["Find open attack paths touching same pod or workload"]
+    OP --> ANY{"Open path found?"}
+    ANY -- No --> SA["Keep as standalone finding"] --> FIN
+    ANY -- Yes --> W{"Event inside path time window?"}
+    W -- No --> UN["Leave evidence level unchanged"] --> FIN
+    W -- Yes --> M1{"Matches an ordered later step of the path?"}
+    M1 -- Yes --> CF["Set level to confirmed"]
+    M1 -- No --> M2{"Matches the path trigger only?"}
+    M2 -- Yes --> CO["Set level to corroborated"]
+    M2 -- No --> UN
+    CF --> CH{"Level increased?"}
+    CO --> CH
+    CH -- No --> FIN
+    CH -- Yes --> RS["Recompute risk score"]
+    RS --> UP["Update AttackPath"]
+    UP --> AL["Raise escalated alert and send webhook"]
+    AL --> LL["Request updated LLM explanation and validate"]
+    LL --> OKQ{"Valid?"}
+    OKQ -- Yes --> SV["Store validated explanation"] --> FIN
+    OKQ -- No --> FB["Store template fallback explanation"] --> FIN

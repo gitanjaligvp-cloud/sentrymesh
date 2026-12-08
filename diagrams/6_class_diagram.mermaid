@@ -1,0 +1,244 @@
+classDiagram
+    direction TB
+
+    class User {
+        -uuid id
+        -string email
+        -string passwordHash
+        -string role
+        -timestamp createdAt
+        +verifyPassword(string plain) bool
+        +hasRole(string role) bool
+        +login(string email, string password) Session
+        +canPerform(string action) bool
+    }
+
+    class Session {
+        -uuid id
+        -uuid userId
+        -string tokenHash
+        -timestamp createdAt
+        -timestamp expiresAt
+        +isExpired(timestamp now) bool
+        +validate(string token) User
+        +invalidate()
+    }
+
+    class ScanJob {
+        -uuid id
+        -uuid triggeredBy
+        -string jobType
+        -string status
+        -timestamp startedAt
+        -timestamp finishedAt
+        +enqueue() uuid
+        +start()
+        +runScanners() List~ScannerRun~
+        +collectFindings() List~Finding~
+        +markCompleted()
+        +markPartial()
+        +markFailed(string reason)
+        +getStatus() string
+    }
+
+    class ScannerRun {
+        -uuid id
+        -uuid scanJobId
+        -string scanner
+        -string status
+        -string errorMessage
+        -timestamp startedAt
+        -timestamp finishedAt
+        +execute() json
+        +parseReport(json raw) List~Finding~
+        +recordError(string message)
+        +succeeded() bool
+    }
+
+    class Asset {
+        -uuid id
+        -string assetType
+        -string name
+        -string namespace
+        -string clusterRef
+        -string k8sUid
+        -string imageDigest
+        -timestamp firstSeen
+        -timestamp lastSeen
+        +upsert() Asset
+        +touch(timestamp now)
+        +joinKey() string
+        +findByDigest(string digest) Asset
+        +findByPodUid(string podUid) Asset
+        +getFindings() List~Finding~
+        +getRuntimeEvents(int seconds) List~Finding~
+    }
+
+    class Finding {
+        -uuid id
+        -uuid scanJobId
+        -uuid assetId
+        -string source
+        -string findingType
+        -string severity
+        -float rawScore
+        -json detail
+        -string podUid
+        -timestamp eventTime
+        -timestamp detectedAt
+        +normalize(json raw) Finding
+        +linkToAsset() Asset
+        +isDuplicateOf(Finding other) bool
+        +isRuntime() bool
+        +isCritical() bool
+        +toGraphNode() GraphNode
+    }
+
+    class GraphNode {
+        -uuid id
+        -uuid assetId
+        -uuid findingId
+        -string nodeType
+        +upsert() GraphNode
+        +getEdges() List~GraphEdge~
+        +neighbours() List~GraphNode~
+        +load() Graph
+    }
+
+    class GraphEdge {
+        -uuid id
+        -uuid sourceNodeId
+        -uuid targetNodeId
+        -uuid ruleId
+        -string relationType
+        -float confidence
+        +create(GraphNode source, GraphNode target, string relation) GraphEdge
+        +isStructural() bool
+        +getSource() GraphNode
+        +getTarget() GraphNode
+    }
+
+    class CorrelationRule {
+        -uuid id
+        -string ruleCode
+        -string ruleName
+        -string ruleType
+        -string description
+        -json patternDefinition
+        -timestamp createdAt
+        +match(Graph graph) List~AttackPath~
+        +matchesStep(Finding event, AttackPath path) bool
+        +isRuntimeRule() bool
+        +getTechniques() List~MitreTechnique~
+    }
+
+    class AttackPath {
+        -uuid id
+        -uuid ruleId
+        -uuid primaryAssetId
+        -string fingerprint
+        -string evidenceLevel
+        -float riskScore
+        -json scoreBreakdown
+        -string status
+        -timestamp createdAt
+        -timestamp updatedAt
+        +build(List~GraphEdge~ edges) AttackPath
+        +computeFingerprint() string
+        +isUnchanged(AttackPath existing) bool
+        +orderedSteps() List~AttackPathEdge~
+        +evaluateEvidence() string
+        +upgradeEvidence(string level) bool
+        +computeRiskScore() float
+        +mapTechniques() List~MitreTechnique~
+        +exceedsThreshold(float threshold) bool
+        +touch(timestamp now)
+        +close()
+    }
+
+    class AttackPathEdge {
+        -uuid attackPathId
+        -uuid graphEdgeId
+        -int stepOrder
+        +getEdge() GraphEdge
+        +getStepOrder() int
+        +isLastStep() bool
+    }
+
+    class MitreTechnique {
+        -string id
+        -string name
+        -string tactic
+        -string matrix
+        +findById(string id) MitreTechnique
+        +forRule(string ruleCode) List~MitreTechnique~
+        +loadTable(string path)
+    }
+
+    class AttackPathTechnique {
+        -uuid attackPathId
+        -string techniqueId
+        +link(AttackPath path, MitreTechnique technique)
+        +getTechnique() MitreTechnique
+        +getPath() AttackPath
+    }
+
+    class Alert {
+        -uuid id
+        -uuid attackPathId
+        -uuid findingId
+        -uuid acknowledgedBy
+        -string severity
+        -string message
+        -string channel
+        -string deliveryStatus
+        -bool acknowledged
+        -timestamp createdAt
+        +raiseForPath(AttackPath path) Alert
+        +raiseForFinding(Finding finding) Alert
+        +send() bool
+        +markDelivered()
+        +markDeliveryFailed(string reason)
+        +acknowledge(uuid userId)
+    }
+
+    class LLMExplanation {
+        -uuid id
+        -uuid attackPathId
+        -uuid findingId
+        -string modelName
+        -string promptUsed
+        -string explanationText
+        -List~string~ citedEvidenceIds
+        -string validationStatus
+        -bool isFallback
+        -timestamp generatedAt
+        +buildPrompt(AttackPath path) string
+        +generate() string
+        +validate() bool
+        +useTemplateFallback() LLMExplanation
+        +getCitedIds() List~string~
+        +save()
+    }
+
+    User "1" --> "0..*" Session : has
+    User "1" --> "0..*" ScanJob : triggers
+    User "1" --> "0..*" Alert : acknowledges
+    ScanJob "1" *-- "1..*" ScannerRun : consists of
+    ScanJob "1" --> "0..*" Finding : produces
+    Asset "1" --> "0..*" Finding : has
+    Asset "1" --> "0..*" GraphNode : represented by
+    Finding "1" --> "0..*" GraphNode : represented by
+    GraphNode "1" --> "0..*" GraphEdge : source of
+    GraphNode "1" --> "0..*" GraphEdge : target of
+    CorrelationRule "1" --> "0..*" GraphEdge : produces
+    CorrelationRule "1" --> "0..*" AttackPath : matched by
+    Asset "1" --> "0..*" AttackPath : primary asset of
+    AttackPath "1" *-- "1..*" AttackPathEdge : ordered steps
+    GraphEdge "1" --> "0..*" AttackPathEdge : used in
+    AttackPath "1" *-- "0..*" AttackPathTechnique : labelled with
+    MitreTechnique "1" --> "0..*" AttackPathTechnique : applies to
+    AttackPath "1" --> "0..*" Alert : raises
+    Finding "1" --> "0..*" Alert : raises
+    AttackPath "1" --> "0..*" LLMExplanation : explained by
+    Finding "1" --> "0..*" LLMExplanation : explained by

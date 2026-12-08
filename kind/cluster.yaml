@@ -1,0 +1,7 @@
+# One control-plane and one worker. Cluster name: sentrymesh (context: kind-sentrymesh).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: sentrymesh
+nodes:
+  - role: control-plane
+  - role: worker

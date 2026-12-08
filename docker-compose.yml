@@ -1,0 +1,43 @@
+# Backend in a container. The port is published on 127.0.0.1 only.
+# Live scanning from inside the container needs an *internal* kubeconfig and the "kind" network:
+#   kind get kubeconfig --name sentrymesh --internal > sentrymesh.kubeconfig
+# (a kubeconfig pointing at 127.0.0.1 cannot reach the cluster from inside a container).
+services:
+  sentrymesh:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      SM_SCAN_MODE: ${SM_SCAN_MODE:-fixtures}
+      SM_ADMIN_EMAIL: ${SM_ADMIN_EMAIL:-admin@sentrymesh.local}
+      SM_ADMIN_PASSWORD: ${SM_ADMIN_PASSWORD:?set SM_ADMIN_PASSWORD}
+      SM_LLM_PROVIDER: ${SM_LLM_PROVIDER:-ollama}
+      SM_OLLAMA_URL: ${SM_OLLAMA_URL:-http://host.docker.internal:11434}
+      SM_OLLAMA_MODEL: ${SM_OLLAMA_MODEL:-llama3.2:3b}
+      SM_RUNTIME_FALCO_FILE: /app/runtime/falco.log
+      SM_RUNTIME_AUDIT_FILE: /app/runtime/audit.log
+      KUBECONFIG: /app/sentrymesh.kubeconfig
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./sentrymesh.kubeconfig:/app/sentrymesh.kubeconfig:ro
+      - ./runtime:/app/runtime:ro
+      - sentrymesh-data:/app/data
+    networks: [default, kind]
+
+  # Optional local Ollama: docker compose --profile ollama up
+  ollama:
+    profiles: ["ollama"]
+    image: ollama/ollama:latest
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+
+volumes:
+  sentrymesh-data:
+  ollama-models:
+
+networks:
+  kind:
+    external: true

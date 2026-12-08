@@ -1,0 +1,98 @@
+sequenceDiagram
+    autonumber
+    actor SE as Security Engineer
+    participant UI as Dashboard (React)
+    participant API as API (FastAPI)
+    participant DB as SQLite
+    participant ORC as Scan Orchestrator
+    participant TRV as Trivy
+    participant KSC as Kubescape
+    participant NRM as Normalizer
+    participant COR as Correlation Engine
+    participant GR as Graph (NetworkX)
+    participant LLM as LLM Provider (Ollama)
+    participant ALR as Alerting (webhook)
+
+    SE->>UI: Click Run Scan
+    UI->>API: POST /scans with session token
+    API->>API: Validate session and role
+    alt not authenticated or not authorised
+        API-->>UI: 401 or 403
+    else authorised
+        API->>DB: INSERT ScanJob (status = queued)
+        API-->>UI: 202 Accepted with job_id
+        API->>ORC: Enqueue job_id
+    end
+
+    ORC->>DB: UPDATE ScanJob (status = running)
+    par Image scan
+        ORC->>TRV: Scan images of running workloads (JSON output)
+        TRV-->>ORC: Vulnerability report or error
+    and Config audit
+        ORC->>KSC: Scan cluster (JSON output)
+        KSC-->>ORC: Control results or error
+    end
+
+    alt both scanners failed
+        ORC->>DB: UPDATE ScanJob (status = failed, error details)
+    else at least one scanner succeeded
+        ORC->>NRM: Raw reports
+        NRM->>NRM: Map to Finding schema
+        NRM->>NRM: Resolve image digest to running workload Asset
+        NRM->>NRM: Deduplicate overlapping CVE findings
+        NRM->>DB: UPSERT Assets and INSERT Findings
+        opt one scanner failed
+            ORC->>DB: Record scanner error on ScanJob (status = partial)
+        end
+        NRM->>COR: Findings stored for scan_job_id
+
+        COR->>GR: Upsert nodes and edges using join keys
+        Note over COR,GR: Join keys are image digest, namespace and pod, service account, node
+        COR->>COR: Apply rules R1 to R7
+
+        loop each rule match
+            COR->>DB: Look up runtime events for same workload in time window
+            DB-->>COR: Matching events (possibly none)
+            COR->>COR: Set evidence level (potential, corroborated or confirmed)
+            COR->>COR: Compute risk score from documented formula
+            COR->>COR: Map technique IDs from fixed lookup table
+            COR->>DB: Compute path fingerprint and look up existing AttackPath
+            alt path exists and is unchanged
+                COR->>DB: UPDATE updated_at only (no new alert)
+            else new or changed path
+                COR->>DB: Save AttackPath, AttackPathEdge, AttackPathTechnique
+                alt score at or above threshold
+                    COR->>DB: INSERT Alert with template explanation
+                    COR->>ALR: Send webhook
+                    Note over COR,LLM: Alert is raised first, so an LLM failure never blocks it
+                    COR->>LLM: Request explanation with structured path JSON
+                    LLM-->>COR: JSON with explanation and cited evidence IDs
+                    COR->>COR: Validate that all cited IDs exist in the input
+                    alt output valid
+                        COR->>DB: INSERT LLMExplanation (validated)
+                    else invalid, timeout or error
+                        COR->>DB: INSERT LLMExplanation (template fallback)
+                    end
+                else score below threshold
+                    Note right of COR: Stored and logged only, no alert and no LLM call
+                end
+            end
+        end
+
+        opt critical standalone finding with no rule match
+            COR->>COR: Map technique ID from lookup table
+            COR->>DB: INSERT Alert and explanation (same validation and fallback)
+        end
+
+        COR->>DB: UPDATE ScanJob (status = completed or partial)
+    end
+
+    loop poll every few seconds
+        UI->>API: GET /scans/job_id
+        API->>DB: Read ScanJob status
+        API-->>UI: Status
+    end
+    UI->>API: GET /paths
+    API->>DB: Read paths, techniques, explanations
+    API-->>UI: Paths with evidence level, ATT&CK labels and explanation
+    UI-->>SE: Display attack paths

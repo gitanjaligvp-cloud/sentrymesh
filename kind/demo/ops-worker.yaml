@@ -1,0 +1,26 @@
+# Service account bound to cluster-admin through a ClusterRoleBinding (the one cluster-scoped demo object).
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: admin-sa, namespace: sentrymesh-demo}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: sentrymesh-demo-ops-cluster-admin}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
+subjects:
+  - {kind: ServiceAccount, name: admin-sa, namespace: sentrymesh-demo}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ops-worker, namespace: sentrymesh-demo}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: ops-worker}}
+  template:
+    metadata: {labels: {app: ops-worker}}
+    spec:
+      serviceAccountName: admin-sa
+      containers:
+        - name: ops-worker
+          image: python:3.7.0-alpine
+          command: ["sleep", "infinity"]

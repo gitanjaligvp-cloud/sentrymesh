@@ -1,0 +1,24 @@
+# Privileged workload with a hostPath mount of the container runtime socket (kind node only).
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: sys-sa, namespace: sentrymesh-demo}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: privileged-daemon, namespace: sentrymesh-demo}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: privileged-daemon}}
+  template:
+    metadata: {labels: {app: privileged-daemon}}
+    spec:
+      serviceAccountName: sys-sa
+      containers:
+        - name: sys-agent
+          image: alpine:3.12.0
+          command: ["sleep", "infinity"]
+          securityContext: {privileged: true, allowPrivilegeEscalation: true}
+          volumeMounts: [{name: runtime-sock, mountPath: /var/run/containerd}]
+      volumes:
+        - name: runtime-sock
+          hostPath: {path: /run/containerd}

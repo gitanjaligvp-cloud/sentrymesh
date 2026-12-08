@@ -1,0 +1,106 @@
+{
+  "clusterName": "kind-sentrymesh",
+  "frameworkReport": {
+    "name": "nsa",
+    "score": 68.5,
+    "controlReports": [
+      {
+        "id": "C-0057",
+        "name": "Privileged container",
+        "score": 10.0,
+        "baseScore": 9.0,
+        "status": "failed",
+        "remediation": "Do not run container as privileged",
+        "ruleReports": [
+          {
+            "name": "containers-privileged",
+            "failedResources": [
+              {
+                "kind": "Deployment",
+                "name": "privileged-daemon",
+                "namespace": "sentrymesh-demo",
+                "resourceID": "apps/v1/sentrymesh-demo/Deployment/privileged-daemon"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "C-0048",
+        "name": "HostPath mount",
+        "score": 9.0,
+        "baseScore": 8.5,
+        "status": "failed",
+        "remediation": "Do not mount host directories or sockets into container",
+        "ruleReports": [
+          {
+            "name": "host-path-mount",
+            "failedResources": [
+              {
+                "kind": "Deployment",
+                "name": "privileged-daemon",
+                "namespace": "sentrymesh-demo",
+                "resourceID": "apps/v1/sentrymesh-demo/Deployment/privileged-daemon",
+                "details": {
+                  "hostPath": "/var/run/docker.sock"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "C-0035",
+        "name": "Cluster-admin or wildcard role binding",
+        "score": 10.0,
+        "baseScore": 9.5,
+        "status": "failed",
+        "remediation": "Remove cluster-admin binding for non-system service account",
+        "ruleReports": [
+          {
+            "name": "wildcard-role-binding",
+            "failedResources": [
+              {
+                "kind": "ClusterRoleBinding",
+                "name": "ops-cluster-admin-binding",
+                "namespace": null,
+                "resourceID": "rbac.authorization.k8s.io/v1/ClusterRoleBinding/ops-cluster-admin-binding",
+                "details": {
+                  "serviceAccount": "admin-sa",
+                  "namespace": "sentrymesh-demo",
+                  "role": "cluster-admin"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "C-0009",
+        "name": "Excessive service account permissions",
+        "score": 8.0,
+        "baseScore": 8.0,
+        "status": "failed",
+        "remediation": "Do not grant secrets:get or pods:create permissions to standard service accounts",
+        "ruleReports": [
+          {
+            "name": "rbac-secrets-access",
+            "failedResources": [
+              {
+                "kind": "RoleBinding",
+                "name": "web-sa-secret-binding",
+                "namespace": "sentrymesh-demo",
+                "resourceID": "rbac.authorization.k8s.io/v1/sentrymesh-demo/RoleBinding/web-sa-secret-binding",
+                "details": {
+                  "serviceAccount": "web-sa",
+                  "namespace": "sentrymesh-demo",
+                  "permissions": ["secrets:get", "secrets:list", "pods:create"]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

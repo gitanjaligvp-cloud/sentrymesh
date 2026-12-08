@@ -1,0 +1,1187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SentryMesh — Kubernetes security intelligence</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script>
+tailwind.config = {
+  theme: { extend: {
+    fontFamily: {
+      display: ['"Bricolage Grotesque"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+      sans: ['"DM Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif']
+    },
+    colors: {
+      canvas: 'var(--canvas)', card: 'var(--card)', ink: 'var(--ink)', mute: 'var(--mute)',
+      line: 'var(--line)', soft: 'var(--soft)',
+      night: '#151B1F', night2: '#1D262B', lime: '#E6F34A',
+      crit: '#F0414F', high: '#FF9F1C', med: '#E3DC2F', low: '#AEB4B0'
+    }
+  } }
+};
+</script>
+<style>
+  :root {
+    --canvas:#E7E8E3; --card:#FAFAF7; --ink:#14191C; --mute:#69736E; --line:#E0E2DB; --soft:#EFF0EA;
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --canvas:#0C1012; --card:#161C1F; --ink:#EEF1EC; --mute:#8D9791; --line:#252D31; --soft:#1D2528; }
+  }
+  :root[data-theme="dark"] { --canvas:#0C1012; --card:#161C1F; --ink:#EEF1EC; --mute:#8D9791; --line:#252D31; --soft:#1D2528; }
+  html { scroll-padding-top: env(safe-area-inset-top, 0px); height:100%; }
+  body { background: var(--canvas); color: var(--ink); font-size: 14px; min-height:100%; }
+  *:focus-visible { outline: 2px solid #7a9a00; outline-offset: 2px; border-radius: 8px; }
+  .card { background: var(--card); border-radius: 28px; box-shadow: 0 1px 0 rgba(255,255,255,.55) inset, 0 18px 40px -26px rgba(15,25,20,.35); }
+  .num { font-family: "Bricolage Grotesque", sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .stage { background:
+      radial-gradient(ellipse 60% 70% at 25% 15%, rgba(230,243,74,.10), transparent 60%),
+      radial-gradient(ellipse 70% 80% at 85% 90%, rgba(167,139,250,.14), transparent 60%),
+      linear-gradient(160deg, #182226 0%, #0C1215 70%); }
+  .stage::before { content:""; position:absolute; inset:0; background-image: radial-gradient(rgba(255,255,255,.07) 1px, transparent 1px); background-size: 22px 22px; mask-image: radial-gradient(ellipse at center, #000 40%, transparent 85%); pointer-events:none; }
+  .glass { background: rgba(18,26,30,.62); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,.09); }
+  .scroll-thin::-webkit-scrollbar { height: 6px; width: 6px; } .scroll-thin::-webkit-scrollbar-thumb { background: var(--line); border-radius: 9px; }
+  .dash-flow { stroke-dasharray: 6 6; animation: flow 1.2s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -12; } }
+  .draw { stroke-dasharray: 400; stroke-dashoffset: 400; animation: draw 1.6s .15s cubic-bezier(.2,.7,.2,1) forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  .pulse-dot { animation: pulse 1.8s ease-out infinite; }
+  @keyframes pulse { 0%{ box-shadow:0 0 0 0 rgba(34,197,94,.55);} 100%{ box-shadow:0 0 0 9px rgba(34,197,94,0);} }
+  .blink { animation: blink 1s steps(2) infinite; } @keyframes blink { 50% { opacity: 0; } }
+  .seg { transition: stroke-dasharray 1.3s cubic-bezier(.2,.7,.2,1); }
+  .fade-in { animation: fadein .35s ease both; } @keyframes fadein { from{opacity:0; transform: translateY(6px);} to{opacity:1; transform:none;} }
+  details > summary { list-style: none; cursor: pointer; } details > summary::-webkit-details-marker { display:none; }
+  input[type=range] { accent-color: #7a9a00; }
+  @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; } }
+
+  /* Reference-matched compact SOC skin: charcoal, restrained type, fine borders. */
+  :root { --canvas:#090b0c; --card:#0d0f10; --ink:#e6e7e8; --mute:#85898d; --line:#202326; --soft:#151719; }
+  html, body { background:#090b0c !important; color:#e6e7e8; font-family:Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important; font-size:12px; }
+  body { letter-spacing:0; }
+  .font-display, .num { font-family:Inter, ui-sans-serif, system-ui, sans-serif !important; letter-spacing:-.025em; }
+  .card { background:#0d0f10 !important; border:1px solid #202326; border-radius:10px !important; box-shadow:none !important; }
+  aside { background:#080a0b !important; border:1px solid #1c1f21; border-radius:10px !important; }
+  aside .rounded-2xl, aside .rounded-xl { border-radius:5px !important; }
+  header { border-radius:8px !important; background:#0d0f10 !important; }
+  button, input, select, textarea { border-radius:5px !important; }
+  .rounded-full { border-radius:5px !important; }
+  .rounded-3xl, .rounded-2xl, .rounded-xl { border-radius:8px !important; }
+  .stage { background:linear-gradient(180deg,#101213,#0b0c0d) !important; }
+  .stage::before { background-image:radial-gradient(rgba(255,255,255,.025) 1px,transparent 1px) !important; background-size:18px 18px !important; }
+  .glass { background:rgba(14,16,17,.92) !important; border:1px solid #26292c !important; backdrop-filter:none !important; }
+  .bg-lime, .bg-night, .bg-night2 { background:#121416 !important; }
+  .text-lime, .text-\[\#14191C\] { color:#e6e7e8 !important; }
+  .bg-lime { color:#e6e7e8 !important; border:1px solid #33373a; }
+  input[type=range] { accent-color:#ef4c4c; }
+  .pulse-dot { animation:none !important; }
+  .dash-flow { stroke-dasharray:4 5; animation:flow 1.8s linear infinite; }
+  /* Tighten the oversized spacing and use low-contrast separators like the reference. */
+  .min-h-screen.lg\:flex { gap:6px !important; padding:6px !important; }
+  .lg\:gap-3\.5 { gap:6px !important; }
+  .lg\:p-3\.5 { padding:6px !important; }
+  .space-y-3\.5 > :not([hidden]) ~ :not([hidden]) { margin-top:8px !important; }
+  .p-7 { padding:18px !important; }
+  .text-3xl, .text-2xl { letter-spacing:-.035em; }
+  .text-mute { color:#85898d !important; }
+  .border, [class*="border-"] { border-color:#25282b; }
+  .text-crit, .text-red-400, .text-red-500 { color:#f05252 !important; }
+  .bg-crit, .bg-red-500, .bg-red-400 { background:#ef4c4c !important; }
+  .text-high { color:#d7a35a !important; }
+  .text-med { color:#c7bd67 !important; }
+  .text-green-400 { color:#86b99a !important; }
+  ::-webkit-scrollbar-thumb { background:#303438 !important; border-radius:3px !important; }
+  @media (max-width:1023px) { aside { border-radius:8px !important; } }
+
+
+
+  /* SentryMesh light workspace redesign: clean white, cool-grey canvas, blue security accents. */
+  :root { --canvas:#f4f7fb !important; --card:#ffffff !important; --ink:#172033 !important; --mute:#69758a !important; --line:#e3e9f2 !important; --soft:#f1f5fa !important; color-scheme:light; }
+  html, body { background:#f4f7fb !important; color:#172033 !important; font-family:Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important; font-size:13px !important; }
+  body { letter-spacing:0 !important; }
+  .min-h-screen.lg\:flex { gap:18px !important; padding:18px !important; }
+  .lg\:gap-3\.5 { gap:16px !important; }
+  .lg\:p-3\.5 { padding:16px !important; }
+  .space-y-3\.5 > :not([hidden]) ~ :not([hidden]) { margin-top:16px !important; }
+  .p-7 { padding:24px !important; }
+  .card { background:#fff !important; color:#172033 !important; border:1px solid #e3e9f2 !important; border-radius:16px !important; box-shadow:0 2px 8px rgba(30,55,90,.035), 0 1px 2px rgba(30,55,90,.025) !important; }
+  aside { background:#fff !important; color:#172033 !important; border:1px solid #e3e9f2 !important; border-radius:18px !important; box-shadow:0 2px 8px rgba(30,55,90,.035) !important; }
+  aside > div:first-child { background:#fff !important; border:1px solid #e7edf5 !important; border-radius:12px !important; }
+  aside > div:first-child .font-display { color:#172033 !important; font-size:18px !important; }
+  aside > div:first-child .text-white\/55, aside .text-white\/55 { color:#718096 !important; }
+  aside > div:last-child { background:#f5f8fc !important; color:#172033 !important; border:1px solid #e7edf5 !important; border-radius:12px !important; }
+  aside .bg-night, aside .bg-night2 { background:#f5f8fc !important; color:#172033 !important; }
+  aside nav a, aside nav button { border-radius:9px !important; }
+  aside nav .bg-lime, aside nav [aria-current="page"] { background:#eaf2ff !important; color:#2459bd !important; }
+  header { background:rgba(255,255,255,.96) !important; border:1px solid #e3e9f2 !important; border-radius:14px !important; box-shadow:0 2px 8px rgba(30,55,90,.035) !important; }
+  header .bg-soft, label.bg-soft { background:#f3f6fa !important; border:1px solid #e6ebf3 !important; }
+  button, input, select, textarea { border-radius:9px !important; }
+  button.bg-lime, #startScan { background:#245fce !important; color:#fff !important; border:1px solid #245fce !important; box-shadow:0 2px 4px rgba(36,95,206,.12) !important; }
+  button.bg-lime:hover, #startScan:hover { background:#1d50b0 !important; }
+  .rounded-full { border-radius:9px !important; }
+  .rounded-3xl, .rounded-2xl, .rounded-xl { border-radius:12px !important; }
+  .stage { background:linear-gradient(135deg,#f8fbff 0%,#edf4fc 100%) !important; border:1px solid #dfe8f5 !important; }
+  .stage::before { background-image:radial-gradient(rgba(49,91,153,.12) 1px,transparent 1px) !important; background-size:20px 20px !important; }
+  .glass { background:rgba(255,255,255,.92) !important; color:#172033 !important; border:1px solid #dfe7f1 !important; backdrop-filter:blur(8px) !important; }
+  .bg-night, .bg-night2 { background:#f0f5fc !important; color:#172033 !important; }
+  .text-white { color:#172033 !important; }
+  .text-white\/80, .text-white\/70, .text-white\/60, .text-white\/55, .text-white\/50 { color:#69758a !important; }
+  .text-lime { color:#245fce !important; }
+  .text-\[\#14191C\] { color:#172033 !important; }
+  .bg-lime { background:#eaf2ff !important; color:#2459bd !important; border:1px solid #d5e4ff !important; }
+  .border, [class*="border-"] { border-color:#e3e9f2; }
+  .text-mute { color:#69758a !important; }
+  .text-crit, .text-red-400, .text-red-500 { color:#d92d3a !important; }
+  .bg-crit, .bg-red-500, .bg-red-400 { background:#e54855 !important; }
+  .text-high { color:#b66a0b !important; }
+  .text-med { color:#8b7600 !important; }
+  .text-green-400 { color:#16835d !important; }
+  input, select, textarea { color:#172033 !important; }
+  input::placeholder, textarea::placeholder { color:#8a96a9 !important; }
+  .pulse-dot { animation:none !important; }
+  ::-webkit-scrollbar-thumb { background:#cbd5e1 !important; border-radius:5px !important; }
+  @media (max-width:1023px) { aside { border-radius:14px !important; } .min-h-screen.lg\:flex { padding:8px !important; } }
+
+</style>
+</head>
+<body class="font-sans antialiased">
+
+
+
+<div class="min-h-screen lg:flex lg:gap-3.5 lg:p-3.5">
+
+  <!-- ============ SIDEBAR ============ -->
+  <aside class="hidden lg:flex flex-col shrink-0 w-[236px] sticky top-3.5 h-[calc(100vh-28px)] rounded-[28px] bg-night text-white p-3">
+    <div class="flex items-center gap-3 rounded-2xl bg-night2 px-3.5 py-3.5">
+      <svg viewBox="0 0 40 40" class="w-10 h-10 shrink-0" fill="none"><path d="M20 3 6 8v10c0 9 6 16 14 19 8-3 14-10 14-19V8z" fill="#1F2A30" stroke="#E6F34A" stroke-width="2"/><path d="M20 12l6 3.5v7L20 26l-6-3.5v-7z" stroke="#E6F34A" stroke-width="2"/><circle cx="20" cy="19" r="2.2" fill="#E6F34A"/></svg>
+      <div class="leading-tight"><div class="font-display text-[19px] font-semibold tracking-tight">SentryMesh</div><div class="text-[11px] text-white/55">K8s security intelligence</div></div>
+    </div>
+    <nav id="sideNav" class="mt-3 flex-1 space-y-1" aria-label="Main"></nav>
+    <div class="rounded-2xl bg-night2 p-3.5">
+      <div class="text-[11px] text-white/55">Cluster status</div>
+      <div class="mt-1 flex items-center gap-2 text-[13px]"><span class="w-2 h-2 rounded-full bg-green-400 pulse-dot"></span>Connected</div>
+      <div class="mt-3 flex items-center gap-2.5">
+        <svg viewBox="0 0 32 32" class="w-9 h-9"><circle cx="16" cy="16" r="15" fill="#326CE5"/><g stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"><circle cx="16" cy="16" r="6"/><path d="M16 4v6M16 22v6M4 16h6M22 16h6M7.5 7.5l4.2 4.2M20.3 20.3l4.2 4.2M24.5 7.5l-4.2 4.2M11.7 20.3l-4.2 4.2"/></g></svg>
+        <div class="leading-tight"><div class="text-[13px] font-semibold">kind-sentrymesh</div><div class="text-[11px] text-white/55">v1.28.6</div></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ============ MAIN ============ -->
+  <div class="flex-1 min-w-0 p-3 pb-24 lg:p-0 lg:pb-0 space-y-3.5">
+
+    <!-- top bar -->
+    <header class="card !rounded-[999px] flex items-center gap-2.5 p-2 pl-3 lg:pl-2.5 sticky top-2 lg:top-3.5 z-30">
+      <div class="lg:hidden w-9 h-9 rounded-full bg-night grid place-items-center shrink-0">
+        <svg viewBox="0 0 40 40" class="w-6 h-6" fill="none"><path d="M20 3 6 8v10c0 9 6 16 14 19 8-3 14-10 14-19V8z" stroke="#E6F34A" stroke-width="3"/></svg>
+      </div>
+      <label class="flex-1 min-w-0 flex items-center gap-2.5 bg-soft rounded-full px-4 h-11">
+        <span class="text-mute" data-i="search"></span>
+        <input id="scanTarget" type="text" placeholder="Enter Kubernetes cluster / namespace to scan…" class="w-full min-w-0 bg-transparent outline-none placeholder:text-mute text-[13.5px]" aria-label="Cluster or namespace to scan">
+      </label>
+      <button id="startScan" class="shrink-0 h-11 px-5 rounded-full bg-lime text-[#14191C] font-semibold text-[13.5px] flex items-center gap-2 hover:brightness-95 active:scale-[.98] transition">
+        <span data-i="play" class="w-4 h-4"></span><span>Start scan</span>
+      </button>
+      <nav id="topPills" class="hidden xl:flex items-center gap-1 bg-soft rounded-full p-1 ml-1" aria-label="Quick links"></nav>
+      <button id="bellBtn" class="relative shrink-0 w-11 h-11 rounded-full grid place-items-center text-mute hover:bg-soft" aria-label="Notifications"><span data-i="bell"></span><span class="absolute top-2.5 right-3 w-2 h-2 rounded-full bg-crit"></span></button>
+      <div class="hidden sm:flex items-center gap-2.5 pr-2 pl-3 border-l border-line h-9">
+        <div class="w-9 h-9 rounded-full bg-night text-white grid place-items-center text-[12px] font-semibold">GG</div>
+        <div class="hidden md:block leading-tight"><div class="text-[13px] font-semibold">Gitanjali Girish</div><div class="text-[11px] text-mute">24BYB1059</div></div>
+      </div>
+    </header>
+
+    <!-- ================= DASHBOARD ================= -->
+    <section id="view-dashboard" data-view class="space-y-3.5">
+      <div class="flex flex-wrap items-end justify-between gap-3 px-1 pt-1">
+        <div class="min-w-0">
+          <h1 class="font-display text-[30px] sm:text-[36px] leading-[1.05] font-semibold tracking-tight">Welcome back, Gitanjali!</h1>
+          <p id="welcomeSub" class="mt-2 text-mute max-w-[62ch] text-[14px] leading-relaxed"></p>
+        </div>
+        <div class="flex items-center gap-3">
+          <div id="clock" class="text-[12.5px] text-mute num whitespace-nowrap"></div>
+          <div class="flex items-center gap-2 bg-card rounded-full px-3.5 h-10 text-[13px] font-medium"><span class="w-2 h-2 rounded-full bg-green-500 pulse-dot"></span>Live monitoring</div>
+        </div>
+      </div>
+
+      <div id="stats" class="grid grid-cols-2 xl:grid-cols-4 gap-3.5"></div>
+
+      <div class="grid xl:grid-cols-[minmax(0,1fr)_390px] gap-3.5 items-start">
+        <div class="space-y-3.5 min-w-0">
+          <div id="topoDash"></div>
+          <div class="grid md:grid-cols-2 gap-3.5">
+            <div class="card p-5">
+              <div class="flex items-center justify-between"><h2 class="font-display text-[17px] font-semibold flex items-center gap-2"><span class="text-mute" data-i="network"></span>Attack paths <span class="text-mute font-normal text-[13px]">· top risks</span></h2><button data-go="paths" class="text-[12.5px] font-medium hover:underline">View all</button></div>
+              <p class="text-[12.5px] text-mute mt-1">Chains of weaknesses an attacker could follow. Tap one to light it up in the graph.</p>
+              <div id="dashPaths" class="mt-3 space-y-2.5"></div>
+            </div>
+            <div class="card p-5">
+              <div class="flex items-center justify-between"><h2 class="font-display text-[17px] font-semibold flex items-center gap-2"><span class="text-mute" data-i="radio"></span>Live scan activity</h2><button data-go="scan" class="text-[12.5px] font-medium hover:underline">View logs</button></div>
+              <p class="text-[12.5px] text-mute mt-1">What SentryMesh is checking right now.</p>
+              <ul id="dashLog" class="mt-3 space-y-3"></ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-3.5 min-w-0">
+          <div class="card p-5">
+            <h2 class="font-display text-[17px] font-semibold flex items-center gap-2"><span class="text-mute" data-i="gauge"></span>Risk overview</h2>
+            <div class="mt-3 flex items-center gap-4">
+              <div class="relative w-[150px] h-[150px] shrink-0">
+                <svg id="donut" viewBox="0 0 120 120" class="w-full h-full -rotate-90"></svg>
+                <div class="absolute inset-0 grid place-items-center text-center"><div><div class="num text-[34px] font-semibold leading-none">6.87</div><div class="text-[11px] text-mute mt-1 leading-tight">Cluster<br>risk score</div></div></div>
+              </div>
+              <ul id="sevLegend" class="flex-1 space-y-2.5 text-[13px]"></ul>
+            </div>
+            <p class="mt-4 text-[12.5px] text-mute leading-relaxed">The score is your single riskiest attack path, out of 10. Above 6.5 counts as critical. <button data-go="reports" class="text-ink font-medium underline underline-offset-2">See how it’s calculated</button></p>
+          </div>
+
+          <div class="card p-5">
+            <div class="flex items-center justify-between"><h2 class="font-display text-[17px] font-semibold flex items-center gap-2"><span class="text-mute" data-i="file"></span>Recent findings</h2><button data-go="findings" class="text-[12.5px] font-medium hover:underline">View all</button></div>
+            <ul id="recent" class="mt-3 divide-y divide-line"></ul>
+          </div>
+
+          <div class="card p-5">
+            <div class="flex items-center justify-between"><h2 class="font-display text-[17px] font-semibold flex items-center gap-2"><span class="text-mute" data-i="chat"></span>LLM assistant</h2><button data-go="assistant" class="text-[12.5px] font-medium hover:underline">Ask about findings</button></div>
+            <form id="miniAsk" class="mt-3 flex items-center gap-2 bg-soft rounded-full pl-4 pr-1.5 h-11">
+              <input id="miniInput" class="flex-1 min-w-0 bg-transparent outline-none text-[13px] placeholder:text-mute" placeholder="Ask about a finding, attack path or fix…" aria-label="Ask the assistant">
+              <button class="w-8 h-8 rounded-full bg-lime text-[#14191C] grid place-items-center" aria-label="Send"><span data-i="send" class="w-4 h-4"></span></button>
+            </form>
+            <div class="mt-3 flex flex-wrap gap-2" id="miniChips"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= LIVE SCAN ================= -->
+    <section id="view-scan" data-view hidden class="space-y-3.5">
+      <div class="px-1 pt-1"><h1 class="font-display text-[30px] sm:text-[34px] leading-tight font-semibold tracking-tight">Live scan</h1>
+        <p class="mt-1.5 text-mute max-w-[64ch]">A scan is read-only: SentryMesh only lists what exists, then joins the clues together. Nothing in your cluster is changed.</p></div>
+      <div class="grid lg:grid-cols-[minmax(0,.9fr)_minmax(0,1.1fr)] gap-3.5">
+        <div class="card p-6">
+          <div class="flex items-center gap-5">
+            <div class="relative w-[116px] h-[116px] shrink-0">
+              <svg viewBox="0 0 120 120" class="w-full h-full -rotate-90"><circle cx="60" cy="60" r="50" fill="none" stroke="var(--soft)" stroke-width="10"/><circle id="scanRing" cx="60" cy="60" r="50" fill="none" stroke="#9BB300" stroke-width="10" stroke-linecap="round" stroke-dasharray="314.16" stroke-dashoffset="0" style="transition: stroke-dashoffset .6s ease"/></svg>
+              <div class="absolute inset-0 grid place-items-center"><div id="scanPct" class="num text-[28px] font-semibold">100%</div></div>
+            </div>
+            <div class="min-w-0"><div id="scanState" class="font-display text-[20px] font-semibold">Last scan completed</div><div id="scanSub" class="text-mute text-[13px] mt-1">28 workloads · 5 attack paths found</div>
+              <button id="scanBtn2" class="mt-3 h-10 px-5 rounded-full bg-night text-white text-[13px] font-semibold flex items-center gap-2 hover:bg-black"><span data-i="play" class="w-4 h-4"></span>Run scan again</button></div>
+          </div>
+          <ol id="stages" class="mt-6 space-y-1"></ol>
+        </div>
+        <div class="rounded-[28px] bg-night text-white p-5 flex flex-col min-h-[420px]">
+          <div class="flex items-center justify-between"><h2 class="font-display text-[17px] font-semibold">Scan log</h2><span class="text-[11.5px] text-white/50">newest at the bottom</span></div>
+          <ul id="fullLog" class="mt-3 flex-1 overflow-y-auto scroll-thin space-y-2 pr-1 text-[13px] max-h-[460px]"></ul>
+          <div class="mt-3 flex items-center gap-2 text-[12px] text-white/50"><span class="blink inline-block w-2 h-4 bg-lime"></span><span id="logTail">idle</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= CLUSTER VIEW ================= -->
+    <section id="view-cluster" data-view hidden class="space-y-3.5">
+      <div class="px-1 pt-1"><h1 class="font-display text-[30px] sm:text-[34px] leading-tight font-semibold tracking-tight">Cluster view</h1>
+        <p class="mt-1.5 text-mute max-w-[66ch]">Everything is laid out left to right in the order an attacker would travel: from the internet, through the front door, into workloads, then to the identities and permissions they hold.</p></div>
+      <div id="topoCluster"></div>
+      <div class="grid md:grid-cols-3 gap-3.5" id="layerCards"></div>
+    </section>
+
+    <!-- ================= ATTACK PATHS ================= -->
+    <section id="view-paths" data-view hidden class="space-y-3.5">
+      <div class="px-1 pt-1"><h1 class="font-display text-[30px] sm:text-[34px] leading-tight font-semibold tracking-tight">Attack paths</h1>
+        <p class="mt-1.5 text-mute max-w-[66ch]">One weakness is rarely a problem on its own. An attack path joins several into a route to something valuable, and the score reflects the whole route.</p></div>
+      <div class="grid lg:grid-cols-[360px_minmax(0,1fr)] gap-3.5 items-start">
+        <div id="pathList" class="space-y-2.5"></div>
+        <div id="pathDetail" class="card p-6 min-w-0"></div>
+      </div>
+    </section>
+
+    <!-- ================= FINDINGS ================= -->
+    <section id="view-findings" data-view hidden class="space-y-3.5">
+      <div class="px-1 pt-1"><h1 class="font-display text-[30px] sm:text-[34px] leading-tight font-semibold tracking-tight">Findings</h1>
+        <p class="mt-1.5 text-mute max-w-[66ch]">Individual problems reported by the scanners. Open any row to see what it means in plain terms and how to fix it.</p></div>
+      <div class="card p-5">
+        <div class="flex flex-wrap items-center gap-2" id="sevFilter" role="group" aria-label="Filter by severity"></div>
+        <ul id="findList" class="mt-4 divide-y divide-line"></ul>
+        <p id="findCount" class="mt-4 text-[12.5px] text-mute"></p>
+      </div>
+    </section>
+
+    <!-- ================= ASSISTANT ================= -->
+    <section id="view-assistant" data-view hidden class="space-y-3.5">
+      <div class="px-1 pt-1"><h1 class="font-display text-[30px] sm:text-[34px] leading-tight font-semibold tracking-tight">LLM assistant</h1>
+        <p class="mt-1.5 text-mute max-w-[66ch]">Ask in plain language. Answers are built only from your latest scan, so it explains what was found rather than guessing.</p></div>
+      <div class="grid lg:grid-cols-[minmax(0,1fr)_340px] gap-3.5 items-start">
+        <div class="card p-5 flex flex-col min-h-[540px]">
+          <div id="chatLog" class="flex-1 space-y-3.5 overflow-y-auto scroll-thin max-h-[56vh] pr-1" aria-live="polite"></div>
+          <div id="chatChips" class="mt-4 flex flex-wrap gap-2"></div>
+          <form id="chatForm" class="mt-3 flex items-center gap-2 bg-soft rounded-full pl-5 pr-1.5 h-12">
+            <input id="chatInput" class="flex-1 min-w-0 bg-transparent outline-none text-[14px] placeholder:text-mute" placeholder="Ask: why is web-portal risky?" aria-label="Message">
+            <button class="w-9 h-9 rounded-full bg-lime text-[#14191C] grid place-items-center" aria-label="Send"><span data-i="send" class="w-4 h-4"></span></button>
+          </form>
+        </div>
+        <div class="space-y-3.5">
+          <div class="card p-5"><h2 class="font-display text-[16px] font-semibold">What the assistant can see</h2>
+            <ul class="mt-3 space-y-2.5 text-[13px] text-mute leading-relaxed">
+              <li class="flex gap-2.5"><span class="mt-1.5 w-1.5 h-1.5 rounded-full bg-ink shrink-0"></span>28 findings from Trivy, Kubescape and RBAC checks</li>
+              <li class="flex gap-2.5"><span class="mt-1.5 w-1.5 h-1.5 rounded-full bg-ink shrink-0"></span>5 correlated attack paths with their scores</li>
+              <li class="flex gap-2.5"><span class="mt-1.5 w-1.5 h-1.5 rounded-full bg-ink shrink-0"></span>Workload, service account and role relationships</li>
+            </ul>
+            <p class="mt-3.5 text-[12.5px] text-mute leading-relaxed">It cannot see your secrets or change anything in the cluster.</p>
+          </div>
+          <div class="card p-5 bg-lime !bg-opacity-100" style="background:#E6F34A;color:#14191C"><h2 class="font-display text-[16px] font-semibold">Demo mode</h2><p class="mt-1.5 text-[13px] leading-relaxed opacity-80">Replies on this page are scripted so you can preview the design. In the full app they come from your Ollama model and are checked against the scan data.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= REPORTS ================= -->
+    <section id="view-reports" data-view hidden class="space-y-3.5">
+      <div class="px-1 pt-1"><h1 class="font-display text-[30px] sm:text-[34px] leading-tight font-semibold tracking-tight">Reports</h1>
+        <p class="mt-1.5 text-mute max-w-[66ch]">How every score is worked out, and what each rule looks for. Move the sliders to see how the number changes.</p></div>
+      <div class="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3.5 items-start">
+        <div class="card p-6">
+          <h2 class="font-display text-[18px] font-semibold">Risk score calculator</h2>
+          <p class="text-[12.5px] text-mute mt-1">risk = (0.40 × CVSS + 0.25 × exposure + 0.20 × privilege + 0.15 × chain) × evidence</p>
+          <div class="mt-5 grid sm:grid-cols-2 gap-x-6 gap-y-4 text-[13px]">
+            <label class="block">Worst vulnerability (CVSS) <span id="o-cvss" class="num float-right font-semibold"></span><input id="in-cvss" type="range" min="0" max="10" step="0.1" value="9.8" class="w-full mt-2"></label>
+            <label class="block">Steps in the chain <span id="o-hops" class="num float-right font-semibold"></span><input id="in-hops" type="range" min="1" max="5" step="1" value="3" class="w-full mt-2"></label>
+            <label class="block">How exposed is it?<select id="in-exp" class="mt-2 w-full h-10 rounded-xl bg-soft px-3 outline-none"></select></label>
+            <label class="block">What can it do once taken over?<select id="in-priv" class="mt-2 w-full h-10 rounded-xl bg-soft px-3 outline-none"></select></label>
+            <label class="block sm:col-span-2">How sure are we?<select id="in-ev" class="mt-2 w-full h-10 rounded-xl bg-soft px-3 outline-none"></select></label>
+          </div>
+          <div class="mt-5 flex flex-wrap gap-2"><button data-preset="R5" class="px-3.5 h-9 rounded-full bg-soft text-[12.5px] font-medium hover:brightness-95">Load R5</button><button data-preset="R3" class="px-3.5 h-9 rounded-full bg-soft text-[12.5px] font-medium hover:brightness-95">Load R3</button><button data-preset="R1" class="px-3.5 h-9 rounded-full bg-soft text-[12.5px] font-medium hover:brightness-95">Load R1</button></div>
+        </div>
+        <div class="rounded-[28px] bg-night text-white p-6">
+          <div class="flex items-end justify-between"><div><div class="text-[12px] text-white/55">Resulting score</div><div id="calcScore" class="num text-[64px] leading-none font-semibold text-lime">6.87</div></div><div id="calcBand" class="px-3 h-8 rounded-full bg-white/10 grid place-items-center text-[12.5px]"></div></div>
+          <div id="calcBars" class="mt-6 space-y-3.5"></div>
+          <p id="calcNote" class="mt-5 text-[12.5px] text-white/60 leading-relaxed"></p>
+        </div>
+      </div>
+      <div class="card p-6">
+        <h2 class="font-display text-[18px] font-semibold">The seven rules</h2>
+        <div id="ruleGrid" class="mt-4 grid sm:grid-cols-2 xl:grid-cols-3 gap-3"></div>
+      </div>
+    </section>
+
+    <!-- ================= SETTINGS ================= -->
+    <section id="view-settings" data-view hidden class="space-y-3.5">
+      <div class="px-1 pt-1"><h1 class="font-display text-[30px] sm:text-[34px] leading-tight font-semibold tracking-tight">Settings</h1>
+        <p class="mt-1.5 text-mute">Preferences for this dashboard. They apply to every graph on the page.</p></div>
+      <div class="card p-3 max-w-[720px]"><div id="settingList" class="divide-y divide-line"></div></div>
+    </section>
+  </div>
+</div>
+
+<!-- mobile bottom nav -->
+<nav id="mobileNav" class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-night text-white px-2 pt-2 flex justify-around" style="padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 8px)" aria-label="Main"></nav>
+
+<button id="apiStatus" type="button" title="Click to connect to the SentryMesh API" class="fixed bottom-3 right-4 z-40 rounded-full bg-night text-white px-3 py-2 text-xs shadow-lg hover:opacity-90">Demo data · API not connected</button>
+
+<div id="toast" role="status" aria-live="polite" class="fixed left-1/2 -translate-x-1/2 bottom-24 lg:bottom-8 z-50 px-4 h-11 rounded-full bg-night text-white text-[13px] items-center gap-2 shadow-xl hidden"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+"use strict";
+/* =====================================================================
+   DATA (mirrors the SentryMesh demo cluster and rule engine R1–R7)
+   ===================================================================== */
+const EXPOSURE = { load_balancer:[10,'Public load balancer'], host_network:[10,'Host network'], node_port:[8,'NodePort'], ingress_internal:[6,'Behind ingress'], cluster_ip:[3,'Cluster-internal only'], isolated:[0,'Isolated'] };
+const PRIVILEGE = { cluster_admin:[10,'Cluster-admin'], privileged_with_host_mount:[10,'Privileged + host mount'], privileged:[9,'Privileged container'], wildcard_role:[9,'Wildcard role'], allow_privilege_escalation:[7,'Can escalate privileges'], secrets_or_pods_admin:[6,'Reads secrets / creates pods'], host_path_mount:[5,'Host path mount'], standard_user:[1,'Standard user'], restricted:[0,'Restricted'] };
+const EVIDENCE = { potential:[1,'Potential: the configuration allows it'], corroborated:[1.25,'Corroborated: a runtime signal agrees'], confirmed:[1.5,'Confirmed: audit logs show it happened'] };
+
+function score(i){
+  const chain = Math.min(10, Math.max(0, i.hops - 1) * 10 / 3);
+  const parts = [0.40 * i.cvss, 0.25 * i.exp, 0.20 * i.priv, 0.15 * chain];
+  const base = Math.min(10, parts.reduce((a, b) => a + b, 0));
+  const mult = i.ev;
+  return { parts, chain, base, mult, final: Math.round(Math.min(10, base * mult) * 100) / 100 };
+}
+
+const NODES = [
+  { id:'external', label:'external', type:'internet', p:[-9.5,0,0], kind:'The internet', what:'Anyone on the internet. Every external attack starts here.', why:'Only ingress-nginx can be reached from outside, so that is where defences matter first.' },
+  { id:'ingress', label:'ingress-nginx', type:'ingress', p:[-5.2,0,.4], kind:'Ingress controller', what:'The front door of the cluster. It receives outside traffic and passes it to the right service.', why:'It exposes web-portal, which has a known critical vulnerability.' },
+  { id:'web-portal', label:'web-portal', type:'workload', p:[-.5,3,1.8], alert:true, kind:'Deployment · sentrymesh-demo', what:'A web app running image vulnerable-web:1.0, which contains CVE-2022-42889 (CVSS 9.8).', why:'If an attacker runs code inside this pod, they can steal the token for web-sa and use its permissions.' },
+  { id:'api-service', label:'api-service', type:'workload', p:[.3,0,-2.2], kind:'Deployment · sentrymesh-demo', what:'An internal API. It is called by web-portal and by the ingress.', why:'No critical issues found. It is shown because traffic flows through it.' },
+  { id:'ops-worker', label:'ops-worker', type:'workload', p:[-.5,-3.2,1.6], alert:true, kind:'Deployment · sentrymesh-demo', what:'A background tool running image ops-tool:2.0 under the service account admin-sa.', why:'admin-sa is bound to cluster-admin, so taking over this one pod means taking over the cluster.' },
+  { id:'web-sa', label:'web-sa', type:'sa', p:[4.2,3,.2], kind:'Service account', what:'The identity web-portal uses to talk to the Kubernetes API. Its token is mounted inside the pod.', why:'It is bound to secret-reader-role, which makes the stolen token valuable.' },
+  { id:'admin-sa', label:'admin-sa', type:'sa', p:[4.2,-3.2,-.6], kind:'Service account', what:'The identity ops-worker runs as.', why:'Bound to cluster-admin. It is far more powerful than a background tool needs.' },
+  { id:'secret-reader-role', label:'secret-reader-role', type:'role', p:[8.4,3,1.6], kind:'Role · sentrymesh-demo', what:'Permission to read Secrets in this namespace.', why:'Secrets hold passwords, API keys and other tokens, which lets an attacker move further.' },
+  { id:'cluster-admin', label:'cluster-admin', type:'role', p:[8.6,-3.2,1.4], kind:'ClusterRole', what:'Full control over every resource in the cluster.', why:'The most powerful role there is. Few workloads should ever hold it.' }
+];
+const EDGES = [
+  { a:'external', b:'ingress' }, { a:'ingress', b:'web-portal' }, { a:'ingress', b:'api-service' }, { a:'ingress', b:'ops-worker' }, { a:'web-portal', b:'api-service' },
+  { a:'web-portal', b:'web-sa', path:'R5' }, { a:'web-sa', b:'secret-reader-role', path:'R5' },
+  { a:'ops-worker', b:'admin-sa', path:'R3' }, { a:'admin-sa', b:'cluster-admin', path:'R3' }
+];
+
+const PATHS = [
+  { id:'R5', ago:'2 min ago', title:'Workload with powerful service account', short:'web-portal → web-sa → secret-reader-role', ns:'sentrymesh-demo', inGraph:true,
+    chain:['web-portal','web-sa','secret-reader-role'], tech:['T1552','Unsecured Credentials'], ev:'potential',
+    inp:{ cvss:9.8, exp:3, priv:6, hops:3, ev:1 }, expKey:'cluster_ip', privKey:'secrets_or_pods_admin',
+    summary:'A vulnerable web app can be turned into a way to read every secret in its namespace.',
+    steps:[
+      ['An attacker reaches web-portal','It sits behind ingress-nginx and is reachable from the internet.'],
+      ['They exploit CVE-2022-42889','The image has a critical flaw (CVSS 9.8) that allows remote code execution inside the pod.'],
+      ['They read the web-sa token','Kubernetes mounts the service account token in every pod by default, so code in the pod can read it.'],
+      ['The token opens secret-reader-role','That role can read all Secrets in the namespace: passwords, keys and more tokens.']],
+    fix:['Patch or replace vulnerable-web:1.0 (the CVE is fixed in newer versions).','Set automountServiceAccountToken: false on web-portal if it never calls the Kubernetes API.','Narrow secret-reader-role to the exact Secrets the app needs.'] },
+  { id:'R3', ago:'5 min ago', title:'Vulnerable workload with cluster-admin service account', short:'ops-worker → admin-sa → cluster-admin', ns:'sentrymesh-demo', inGraph:true,
+    chain:['ops-worker','admin-sa','cluster-admin'], tech:['T1078','Valid Accounts'], ev:'potential',
+    inp:{ cvss:7.5, exp:3, priv:10, hops:3, ev:1 }, expKey:'cluster_ip', privKey:'cluster_admin',
+    summary:'One compromised background pod would give an attacker full control of the whole cluster.',
+    steps:[
+      ['ops-worker has a known vulnerability','The image ops-tool:2.0 contains a high-severity CVE (CVSS 7.5).'],
+      ['It runs as admin-sa','The pod automatically carries this identity wherever it goes.'],
+      ['admin-sa is bound to cluster-admin','That binding grants every permission on every resource, in every namespace.']],
+    fix:['Delete the ClusterRoleBinding that connects admin-sa to cluster-admin.','Create a small Role with only the verbs ops-worker needs and bind that instead.','Rotate the admin-sa token after the change.'] },
+  { id:'R1', ago:'12 min ago', title:'Exposed Kubernetes dashboard', short:'internet → kubernetes-dashboard', ns:'kube-system', inGraph:false,
+    chain:['internet','kubernetes-dashboard'], tech:['T1190','Exploit Public-Facing Application'], ev:'potential',
+    inp:{ cvss:9.1, exp:10, priv:1, hops:1, ev:1 }, expKey:'load_balancer', privKey:'standard_user',
+    summary:'An admin web console is open to the internet and has a critical vulnerability.',
+    steps:[
+      ['The dashboard has a public address','A LoadBalancer service gives it an IP that anyone can reach.'],
+      ['It has a critical vulnerability','CVSS 9.1 means a remote attacker may run code with no login.']],
+    fix:['Remove the LoadBalancer and use kubectl proxy or a VPN instead.','Update the dashboard image.','Require login for every request.'] },
+  { id:'R2', ago:'15 min ago', title:'Container running as privileged', short:'payment-service → node host', ns:'prod', inGraph:false,
+    chain:['payment-service','node host'], tech:['T1611','Escape to Host'], ev:'potential',
+    inp:{ cvss:7.6, exp:3, priv:9, hops:2, ev:1 }, expKey:'cluster_ip', privKey:'privileged',
+    summary:'A privileged container shares the host’s power, so a bug in it can become a node takeover.',
+    steps:[
+      ['payment-service has a high-severity CVE','CVSS 7.6 gives an attacker code execution in the container.'],
+      ['The container is privileged','It can see host devices and skip normal isolation.'],
+      ['The attacker escapes to the node','From the node they can reach every other pod scheduled there.']],
+    fix:['Remove privileged: true from the security context.','Drop all Linux capabilities and add back only what is needed.','Patch the vulnerable image.'] },
+  { id:'R4', ago:'22 min ago', title:'Vulnerable workload with host path mount', short:'privileged-daemon → docker.sock → node', ns:'sentrymesh-demo', inGraph:false,
+    chain:['privileged-daemon','docker.sock','node'], tech:['T1611','Escape to Host'], ev:'potential',
+    inp:{ cvss:6.5, exp:3, priv:5, hops:2, ev:1 }, expKey:'cluster_ip', privKey:'host_path_mount',
+    summary:'Mounting the Docker socket lets a container start other containers on the host.',
+    steps:[
+      ['privileged-daemon mounts /var/run/docker.sock','The container can talk directly to the node’s container runtime.'],
+      ['An attacker controls that container','Through the image’s CVSS 6.5 vulnerability.'],
+      ['They launch a new container on the host','That new container can mount the whole host filesystem.']],
+    fix:['Remove the hostPath mount unless this tool truly needs it.','Use a read-only, narrowly scoped alternative to the socket.','Patch the image.'] }
+];
+PATHS.forEach(p => { p.score = score(p.inp).final; p.sev = p.score >= 6.5 ? 'critical' : p.score >= 6 ? 'high' : p.score >= 4.5 ? 'medium' : 'low'; });
+
+const SEV = { critical:{c:'#F0414F', n:3}, high:{c:'#FF9F1C', n:5}, medium:{c:'#E3DC2F', n:8}, low:{c:'#AEB4B0', n:12} };
+
+const FINDINGS = [
+  { sev:'critical', title:'Workload with powerful service account', res:'web-portal', ns:'sentrymesh-demo', src:'Rule R5', what:'The web app can reach a service account that reads every Secret in its namespace.', fix:'Remove the token mount or narrow secret-reader-role.' },
+  { sev:'critical', title:'Vulnerable workload with cluster-admin service account', res:'ops-worker', ns:'sentrymesh-demo', src:'Rule R3', what:'A pod with a known flaw runs as an identity that can do anything in the cluster.', fix:'Unbind admin-sa from cluster-admin and use a scoped Role.' },
+  { sev:'critical', title:'CVE-2022-42889 in vulnerable-web:1.0', res:'web-portal', ns:'sentrymesh-demo', src:'Trivy', what:'A remote code execution flaw (CVSS 9.8) in a library the image ships.', fix:'Upgrade the library or rebuild on a patched base image.' },
+  { sev:'high', title:'Exposed Kubernetes dashboard', res:'kubernetes-dashboard', ns:'kube-system', src:'Rule R1', what:'An admin console is reachable from the internet and has a critical CVE.', fix:'Remove public exposure and update the image.' },
+  { sev:'high', title:'Container running as privileged', res:'payment-service', ns:'prod', src:'Kubescape', what:'The container has almost the same access as a process on the host.', fix:'Remove privileged: true and drop capabilities.' },
+  { sev:'high', title:'CVE-2023-26159 in ops-tool:2.0', res:'ops-worker', ns:'sentrymesh-demo', src:'Trivy', what:'A high-severity flaw (CVSS 7.5) reachable over the network.', fix:'Upgrade the affected package.' },
+  { sev:'high', title:'Role grants wildcard access to Secrets', res:'legacy-reader', ns:'default', src:'RBAC', what:'A role uses * as the resource, so it can read more than anyone intended.', fix:'List the resources explicitly.' },
+  { sev:'high', title:'No network policy in namespace', res:'prod', ns:'prod', src:'Kubescape', what:'Any pod can talk to any other pod, so one compromise spreads easily.', fix:'Add a default-deny NetworkPolicy and allow only needed traffic.' },
+  { sev:'medium', title:'Workload with host path mount', res:'privileged-daemon', ns:'sentrymesh-demo', src:'Rule R4', what:'Mounts /var/run/docker.sock, which gives control of the node’s runtime.', fix:'Remove the mount or replace it with a scoped alternative.' },
+  { sev:'medium', title:'Container runs as root', res:'api-service', ns:'sentrymesh-demo', src:'Kubescape', what:'If the process is compromised it has root inside the container.', fix:'Set runAsNonRoot: true and a numeric user ID.' },
+  { sev:'medium', title:'No CPU or memory limits', res:'api-service', ns:'sentrymesh-demo', src:'Kubescape', what:'A runaway or abused pod can starve its neighbours.', fix:'Set resource requests and limits.' },
+  { sev:'medium', title:'Service account token auto-mounted', res:'api-service', ns:'sentrymesh-demo', src:'Kubescape', what:'The pod holds an API token it may never use.', fix:'Set automountServiceAccountToken: false.' }
+];
+
+const RULES = [
+  ['R1','Internet-exposed workload with a critical or high CVE','T1190 Exploit Public-Facing Application'],
+  ['R2','Vulnerable workload that is privileged or can escalate','T1611 Escape to Host'],
+  ['R3','Vulnerable workload whose service account has cluster-admin or a wildcard role','T1078 Valid Accounts'],
+  ['R4','Vulnerable workload with a hostPath or runtime socket mount','T1611 Escape to Host'],
+  ['R5','Workload whose service account can read secrets or create pods','T1552 Unsecured Credentials'],
+  ['R6','Shell in a pod, then a service account token read (needs runtime evidence)','T1609 then T1552'],
+  ['R7','Token read, then secret read or pod create via the API (needs runtime evidence)','T1552 then T1610']
+];
+
+const LAYERS = [
+  ['Entry points','external → ingress-nginx','Where traffic enters the cluster. Anything exposed here is visible to attackers.','#7DD3FC'],
+  ['Workloads','web-portal, api-service, ops-worker','The apps that actually run. Known vulnerabilities live in their images.','#3B82F6'],
+  ['Identities and permissions','service accounts → roles','What a workload is allowed to do. These decide how far a break-in can reach.','#A78BFA']
+];
+
+const STAGES = [
+  ['Discover workloads','Lists pods, deployments and services (read-only).', ['Scanning namespace: {t}','Found 28 workloads across 6 namespaces']],
+  ['Scan images','Trivy checks each container image for known CVEs.', ['Trivy: 112 images layers checked','Critical CVE found in vulnerable-web:1.0']],
+  ['Check configuration','Kubescape flags risky settings such as privileged containers.', ['Kubescape: 34 controls evaluated','Privileged container flagged in prod']],
+  ['Map permissions','Reads role bindings to see who can do what.', ['Analyzing RBAC configurations','admin-sa is bound to cluster-admin']],
+  ['Correlate paths','Rules R1–R7 join findings into scored attack paths.', ['Generating attack paths','5 attack paths scored, 4 above 6.0']],
+  ['Explain','The assistant writes plain-English explanations, checked against the data.', ['Explanations validated','Scan completed']]
+];
+
+const ANSWERS = [
+  { k:['r5','web-portal','credential'], focus:'R5', t:'R5 is the riskiest path in your cluster (6.87).\n\nweb-portal runs an image with a critical flaw (CVE-2022-42889, CVSS 9.8). If an attacker gets code running inside that pod, they can read the token for web-sa. web-sa is bound to secret-reader-role, so that token can read every Secret in the namespace.\n\nFix, in order:\n1. Patch or replace vulnerable-web:1.0.\n2. Set automountServiceAccountToken: false if the app never calls the Kubernetes API.\n3. Shrink secret-reader-role to the specific Secrets it needs.' },
+  { k:['r3','ops-worker','cluster-admin','admin-sa'], focus:'R3', t:'R3 scores 6.75 because the identity is so powerful.\n\nops-worker has a known vulnerability and runs as admin-sa, which is bound to cluster-admin. Cluster-admin can do anything anywhere in the cluster, so one compromised pod becomes a full cluster takeover.\n\nTo fix it:\n1. Delete the ClusterRoleBinding for admin-sa.\n2. Create a Role with only the verbs ops-worker needs.\n3. Rotate the admin-sa token afterwards.' },
+  { k:['score','calculated','calculate','formula','why 6'], t:'Each path is scored out of 10 with this formula:\n\n0.40 × worst CVSS + 0.25 × exposure + 0.20 × privilege + 0.15 × chain length, then multiplied by how sure we are (1.0 potential, 1.25 corroborated, 1.5 confirmed).\n\nFor R5: 3.92 (CVSS 9.8) + 0.75 (internal only) + 1.20 (reads secrets) + 1.00 (3 steps) = 6.87. The Reports page lets you try your own numbers.' },
+  { k:['fix','mitigate','remediate','first','priority','prioritize'], t:'Start with the two critical paths, because each one fix removes a whole route:\n\n1. Unbind admin-sa from cluster-admin (clears R3).\n2. Patch vulnerable-web:1.0 and stop auto-mounting the web-sa token (clears R5).\n3. Take the Kubernetes dashboard off the public internet (R1).\n\nThat brings your four high-risk paths down to one.' },
+  { k:['dashboard','r1','exposed'], t:'R1 flags the Kubernetes dashboard in kube-system. It has a public LoadBalancer address and a critical CVE (CVSS 9.1), so anyone on the internet could try to exploit it. Remove the public exposure first, then update the image.' }
+];
+const FALLBACK = 'I can explain any finding or attack path (try “Explain R5”), suggest what to fix first, or walk through how a score is calculated. Name a workload, a rule code or a service account and I’ll look it up in the latest scan.';
+
+/* =====================================================================
+   HELPERS
+   ===================================================================== */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const SET = { sway: !REDUCED, flow: !REDUCED };
+const S = { view:'dashboard', focus:null, sel:'R5', sevFilter:'all' };
+
+const ICONS = {
+  home:'<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  radio:'<circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2"/>',
+  box:'<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
+  network:'<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="m8.3 6.4 7.3 1.2M7.2 8.2l3.7 7.6M16.9 10.3l-3.7 5.9"/>',
+  file:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+  chat:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+  chart:'<path d="M5 20V11M12 20V4M19 20v-6"/>',
+  sliders:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  play:'<path d="M7 5v14l12-7z" fill="currentColor" stroke="none"/>',
+  bell:'<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
+  shield:'<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="M12 8v5M12 16v.5"/>',
+  warn:'<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/>',
+  layers:'<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>',
+  gauge:'<path d="M4 16a8 8 0 1 1 16 0"/><path d="m12 16 4-5"/>',
+  send:'<path d="M3 11 21 3l-8 18-2-7z"/>',
+  chev:'<path d="m6 9 6 6 6-6"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  minus:'<path d="M5 12h14"/>',
+  fit:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  check:'<path d="m5 12 5 5 9-10"/>',
+  rotate:'<path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/>',
+  arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>'
+};
+const I = (n, c = 'w-5 h-5') => '<svg class="' + c + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[n] + '</svg>';
+function hydrate(root = document) { $$('[data-i]', root).forEach(el => { const c = el.className || 'w-5 h-5'; el.outerHTML = I(el.dataset.i, c.includes('w-') ? c : c + ' w-5 h-5'); }); }
+
+let toastT;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden'); t.classList.add('flex'); clearTimeout(toastT); toastT = setTimeout(() => { t.classList.add('hidden'); t.classList.remove('flex'); }, 3800); }
+const sevColor = s => SEV[s].c;
+const pad = n => String(n).padStart(2, '0');
+const hms = d => pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+
+/* =====================================================================
+   NAV / ROUTER
+   ===================================================================== */
+const NAV = [['dashboard','Dashboard','home'],['scan','Live scan','radio'],['cluster','Cluster view','box'],['paths','Attack paths','network'],['findings','Findings','file'],['assistant','LLM assistant','chat'],['reports','Reports','chart'],['settings','Settings','sliders']];
+function buildNav() {
+  $('#sideNav').innerHTML = NAV.map(([id, l, ic]) => '<button data-go="' + id + '" data-nav="' + id + '" class="w-full flex items-center gap-3 px-3.5 h-11 rounded-2xl text-[13.5px] text-white/80 hover:bg-white/5 transition">' + I(ic, 'w-[19px] h-[19px]') + '<span>' + l + '</span></button>').join('');
+  $('#mobileNav').innerHTML = ['dashboard','scan','cluster','paths','assistant'].map(id => { const n = NAV.find(x => x[0] === id); return '<button data-go="' + id + '" data-nav="' + id + '" class="flex flex-col items-center gap-1 px-3 py-1.5 rounded-xl text-[10.5px] text-white/60 min-w-[58px]">' + I(n[2], 'w-5 h-5') + n[1].replace('Cluster view','Cluster').replace('LLM assistant','Assistant').replace('Attack paths','Paths').replace('Live scan','Scan') + '</button>'; }).join('');
+  $('#topPills').innerHTML = [['scan','Live scan','radio'],['paths','Attack paths','network'],['findings','Findings','file'],['assistant','LLM assistant','chat']].map(([id, l, ic]) => '<button data-go="' + id + '" data-nav="' + id + '" data-pill class="flex items-center gap-2 px-3.5 h-9 rounded-full text-[13px] text-mute hover:text-ink transition">' + I(ic, 'w-4 h-4') + l + '</button>').join('');
+}
+function go(view) {
+  S.view = view;
+  $$('[data-view]').forEach(s => s.hidden = s.id !== 'view-' + view);
+  $$('[data-nav]').forEach(b => {
+    const on = b.dataset.nav === view;
+    if (b.hasAttribute('data-pill')) { b.className = 'flex items-center gap-2 px-3.5 h-9 rounded-full text-[13px] transition ' + (on ? 'bg-night text-white' : 'text-mute hover:text-ink'); }
+    else if (b.closest('#mobileNav')) { b.classList.toggle('text-white', on); b.classList.toggle('text-white/60', !on); }
+    else { b.classList.toggle('bg-lime', on); b.classList.toggle('text-[#14191C]', on); b.classList.toggle('font-semibold', on); b.classList.toggle('text-white/80', !on); }
+  });
+  if (view === 'cluster') ensureTopo('topoCluster', 'cluster');
+  if (view === 'paths') renderPathDetail();
+  window.scrollTo({ top: 0, behavior: 'auto' });
+  if (location.hash !== '#/' + view) history.replaceState(null, '', '#/' + view);
+}
+document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
+
+/* =====================================================================
+   3D TOPOLOGY ENGINE (three.js)
+   ===================================================================== */
+const GRAPHS = [];
+let GLOW_TEX, RING_TEX;
+function makeTextures() {
+  const mk = (draw) => { const c = document.createElement('canvas'); c.width = c.height = 128; draw(c.getContext('2d')); const t = new THREE.CanvasTexture(c); return t; };
+  GLOW_TEX = mk(g => { const gr = g.createRadialGradient(64,64,0,64,64,64); gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(.28,'rgba(255,255,255,.5)'); gr.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0,0,128,128); });
+  RING_TEX = mk(g => { g.strokeStyle = '#fff'; g.lineWidth = 5; g.shadowColor = '#fff'; g.shadowBlur = 10; g.beginPath(); g.arc(64,64,48,0,Math.PI*2); g.stroke(); });
+}
+function labelSprite(text, ghost) {
+  const c = document.createElement('canvas'); const g = c.getContext('2d');
+  const f = (ghost ? '500 26px' : '600 30px') + ' "DM Sans", system-ui, sans-serif';
+  g.font = f; const w = Math.ceil(g.measureText(text).width) + (ghost ? 8 : 44); c.width = w; c.height = 64;
+  g.font = f; g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (!ghost) { const r = 28; g.fillStyle = 'rgba(250,250,247,.95)'; g.beginPath(); g.moveTo(r,4); g.arcTo(w-2,4,w-2,60,r); g.arcTo(w-2,60,2,60,r); g.arcTo(2,60,2,4,r); g.arcTo(2,4,w-2,4,r); g.closePath(); g.fill(); g.fillStyle = '#14191C'; }
+  else g.fillStyle = 'rgba(255,255,255,.5)';
+  g.fillText(text, w / 2, 34);
+  const tex = new THREE.CanvasTexture(c); tex.minFilter = THREE.LinearFilter;
+  const m = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, fog: false });
+  const s = new THREE.Sprite(m); const h = ghost ? .5 : .66; s.scale.set(h * w / 64, h, 1); s.renderOrder = 20; return s;
+}
+const COL = { internet:0x7DD3FC, ingress:0x4F8DFF, workload:0x3B82F6, sa:0x34D399, role:0xA78BFA };
+
+function createGraph(el, onSelect) {
+  const T = THREE;
+  const renderer = new T.WebGLRenderer({ antialias:true, alpha:true, powerPreference:'high-performance' });
+  renderer.setClearColor(0x000000, 0);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const cv = renderer.domElement; cv.className = 'absolute inset-0 w-full h-full block cursor-grab'; cv.style.touchAction = 'pan-y'; cv.setAttribute('aria-label', '3D map of the cluster. Drag to rotate.'); el.prepend(cv);
+  const scene = new T.Scene(); scene.fog = new T.Fog(0x0C1215, 24, 52);
+  const cam = new T.PerspectiveCamera(40, 1, .1, 100);
+  const root = new T.Group(); root.position.x = .45; scene.add(root);
+  scene.add(new T.AmbientLight(0xffffff, .8));
+  const dl = new T.DirectionalLight(0xffffff, .9); dl.position.set(6, 10, 12); scene.add(dl);
+  const pl = new T.PointLight(0xE6F34A, .9, 45); pl.position.set(-12, 6, 8); scene.add(pl);
+
+  const fades = [];   // {mat, base, ref}
+  const reg = (mat, base, ref) => { mat.transparent = true; mat.opacity = base; fades.push({ mat, base, ref }); };
+
+  // floor + layer captions
+  const grid = new T.GridHelper(46, 46, 0x35505a, 0x1c2b31); grid.position.y = -5.6; grid.material.transparent = true; grid.material.opacity = .55; root.add(grid);
+  [['Internet',-9.5],['Entry point',-5.2],['Workloads',-.2],['Identities',4.2],['Permissions',8.5]].forEach(([t, x]) => { const s = labelSprite(t, true); s.position.set(x, -5.2, 4.4); root.add(s); });
+
+  // dust
+  const N = 180, pos = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) { pos[i*3] = (Math.random() - .5) * 30; pos[i*3+1] = (Math.random() - .5) * 14; pos[i*3+2] = (Math.random() - .5) * 14; }
+  const dg = new T.BufferGeometry(); dg.setAttribute('position', new T.BufferAttribute(pos, 3));
+  const dust = new T.Points(dg, new T.PointsMaterial({ color:0xE6F34A, size:.07, transparent:true, opacity:.45, depthWrite:false, fog:false })); root.add(dust);
+
+  // nodes
+  const nodes = {}; const pickables = [];
+  const geoFor = type => type === 'workload' ? new T.BoxGeometry(1.35,1.35,1.35) : type === 'ingress' ? new T.OctahedronGeometry(1.05) : type === 'internet' ? new T.IcosahedronGeometry(1.1, 1) : type === 'sa' ? new T.SphereGeometry(.78, 28, 20) : new T.DodecahedronGeometry(.95);
+  NODES.forEach((n, idx) => {
+    const col = COL[n.type]; const grp = new T.Group(); grp.position.set(...n.p);
+    const geo = geoFor(n.type);
+    const mat = new T.MeshStandardMaterial({ color:col, emissive:col, emissiveIntensity:.38, roughness:.28, metalness:.25 });
+    const mesh = new T.Mesh(geo, mat); mesh.userData.id = n.id; grp.add(mesh); pickables.push(mesh); reg(mat, .96);
+    const outer = new T.LineSegments(new T.EdgesGeometry(geo), new T.LineBasicMaterial({ color:col })); outer.scale.setScalar(1.6); grp.add(outer); reg(outer.material, .34);
+    const glow = new T.Sprite(new T.SpriteMaterial({ map:GLOW_TEX, color:col, blending:T.AdditiveBlending, depthWrite:false, fog:false })); glow.scale.set(4.6, 4.6, 1); grp.add(glow); reg(glow.material, .5);
+    const lab = labelSprite(n.label); lab.position.set(0, -1.6, 0); grp.add(lab); reg(lab.material, 1);
+    let ring = null, badge = null;
+    if (n.alert) {
+      ring = new T.Sprite(new T.SpriteMaterial({ map:RING_TEX, color:0xff4d5e, blending:T.AdditiveBlending, depthWrite:false, fog:false })); grp.add(ring); reg(ring.material, .9);
+      badge = new T.Mesh(new T.SphereGeometry(.2, 16, 12), new T.MeshBasicMaterial({ color:0xff4d5e })); badge.position.set(.85, .95, .3); grp.add(badge); reg(badge.material, 1);
+    }
+    root.add(grp);
+    nodes[n.id] = { n, grp, mesh, outer, glow, ring, badge, base:n.p[1], phase:idx * 1.3, vis:1, tv:1, hover:0 };
+  });
+  // selection ring
+  const selRing = new T.Sprite(new T.SpriteMaterial({ map:RING_TEX, color:0xE6F34A, blending:T.AdditiveBlending, depthWrite:false, fog:false, transparent:true, opacity:0 })); selRing.scale.set(3.2, 3.2, 1); root.add(selRing);
+
+  // edges
+  const edges = EDGES.map((e, i) => {
+    const A = new T.Vector3(...nodes[e.a].n.p), B = new T.Vector3(...nodes[e.b].n.p);
+    const mid = A.clone().add(B).multiplyScalar(.5); mid.y += e.path ? 0 : (A.y === B.y ? .9 : .3); mid.z += e.path ? 1.1 : .5;
+    const curve = new T.QuadraticBezierCurve3(A, mid, B);
+    const atk = !!e.path; const col = atk ? 0xff4d5e : 0x6EE7B0;
+    const objs = [];
+    if (atk) {
+      const tube = new T.Mesh(new T.TubeGeometry(curve, 56, .045, 8, false), new T.MeshBasicMaterial({ color:col })); root.add(tube); reg(tube.material, .95, e);
+      const halo = new T.Mesh(new T.TubeGeometry(curve, 40, .16, 8, false), new T.MeshBasicMaterial({ color:col, blending:T.AdditiveBlending, depthWrite:false })); root.add(halo); reg(halo.material, .14, e);
+    } else {
+      const line = new T.Line(new T.BufferGeometry().setFromPoints(curve.getPoints(48)), new T.LineBasicMaterial({ color:col })); root.add(line); reg(line.material, .5, e);
+    }
+    const count = atk ? 4 : 2; const parts = [];
+    for (let k = 0; k < count; k++) {
+      const sp = new T.Sprite(new T.SpriteMaterial({ map:GLOW_TEX, color:col, blending:T.AdditiveBlending, depthWrite:false, fog:false })); sp.scale.setScalar(atk ? .85 : .55); root.add(sp); reg(sp.material, 1, e);
+      parts.push({ sp, off:k / count, speed:(atk ? .24 : .13) * (.9 + (i % 3) * .1) });
+    }
+    return { e, curve, parts, vis:1, tv:1 };
+  });
+  fades.forEach(f => { if (!f.ref) f.ref = null; });
+
+  // interaction
+  const ray = new T.Raycaster(); const ptr = new T.Vector2();
+  const rot = { x:.16, y:-.3 }, tgt = { x:.16, y:-.3 };
+  let drag = false, moved = 0, last = [0, 0], idleAt = 0, hovered = null, selected = null, zoom = 1, zoomT = 1, swayAmp = 1, dist = 18;
+  const setPtr = ev => { const r = cv.getBoundingClientRect(); ptr.x = ((ev.clientX - r.left) / r.width) * 2 - 1; ptr.y = -((ev.clientY - r.top) / r.height) * 2 + 1; };
+  const pick = () => { ray.setFromCamera(ptr, cam); const h = ray.intersectObjects(pickables, false)[0]; return h ? h.object.userData.id : null; };
+  cv.addEventListener('pointerdown', ev => { drag = true; moved = 0; last = [ev.clientX, ev.clientY]; cv.setPointerCapture(ev.pointerId); cv.classList.replace('cursor-grab', 'cursor-grabbing'); });
+  cv.addEventListener('pointermove', ev => {
+    setPtr(ev);
+    if (drag) { const dx = ev.clientX - last[0], dy = ev.clientY - last[1]; moved += Math.abs(dx) + Math.abs(dy); last = [ev.clientX, ev.clientY]; tgt.y += dx * .006; tgt.x = Math.max(-.55, Math.min(.7, tgt.x + dy * .004)); idleAt = performance.now(); }
+    else { hovered = pick(); cv.style.cursor = hovered ? 'pointer' : ''; }
+  });
+  const end = ev => { if (!drag) return; drag = false; cv.classList.replace('cursor-grabbing', 'cursor-grab'); if (moved < 5) { setPtr(ev); api.select(pick()); } };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', () => { drag = false; });
+  cv.addEventListener('pointerleave', () => { hovered = null; });
+  cv.addEventListener('wheel', ev => { if (ev.ctrlKey || ev.metaKey) { ev.preventDefault(); zoomT = Math.max(.6, Math.min(1.8, zoomT * (ev.deltaY > 0 ? 1.08 : .92))); } }, { passive:false });
+
+  const resize = () => {
+    const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
+    renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+    const th = Math.tan(cam.fov * Math.PI / 360);
+    dist = Math.max(15.5, 12.2 / (th * cam.aspect), 6.6 / th);
+  };
+  new ResizeObserver(resize).observe(el); resize();
+
+  const api = {
+    el, nodes,
+    select(id) {
+      selected = id;
+      if (id) { nodes[id].grp.add(selRing); selRing.position.set(0, 0, 0); }
+      if (onSelect) onSelect(id);
+    },
+    setFocus(pid) {
+      const p = pid ? PATHS.find(x => x.id === pid && x.inGraph) : null;
+      Object.values(nodes).forEach(nd => nd.tv = !p || p.chain.includes(nd.n.id) ? 1 : 0);
+      edges.forEach(ed => ed.tv = !p || (p.chain.includes(ed.e.a) && p.chain.includes(ed.e.b)) ? 1 : 0);
+    },
+    zoomBy(f) { zoomT = Math.max(.6, Math.min(1.8, zoomT * f)); },
+    reset() { tgt.x = .16; tgt.y = -.3; zoomT = 1; },
+    visible() { const r = el.getBoundingClientRect(); return el.offsetParent !== null && r.bottom > 0 && r.top < innerHeight && r.width > 0; },
+    frame(t, dt) {
+      const now = performance.now(); const interacting = drag || now - idleAt < 3500;
+      swayAmp += ((interacting || !SET.sway ? 0 : 1) - swayAmp) * Math.min(1, dt * 2);
+      rot.x += (tgt.x - rot.x) * Math.min(1, dt * 7); rot.y += (tgt.y - rot.y) * Math.min(1, dt * 7);
+      root.rotation.y = rot.y + Math.sin(t * .28) * .3 * swayAmp; root.rotation.x = rot.x + Math.sin(t * .21) * .04 * swayAmp;
+      zoom += (zoomT - zoom) * Math.min(1, dt * 6);
+      cam.position.set(0, 1.4, dist / zoom); cam.lookAt(0, -.2, 0);
+      dust.rotation.y = t * .02;
+      Object.values(nodes).forEach(nd => {
+        nd.vis += (nd.tv - nd.vis) * Math.min(1, dt * 6);
+        nd.hover += ((hovered === nd.n.id || selected === nd.n.id ? 1 : 0) - nd.hover) * Math.min(1, dt * 10);
+        nd.mesh.rotation.y += dt * .5; nd.mesh.rotation.x += dt * .12; nd.outer.rotation.y -= dt * .22;
+        nd.grp.position.y = nd.base + Math.sin(t * .9 + nd.phase) * .14 * (SET.sway ? 1 : 0);
+        nd.grp.scale.setScalar(1 + nd.hover * .14);
+        if (nd.ring) { const f = (t * .9 + nd.phase) % 1; nd.ring.scale.setScalar(2.6 + f * 2.6); nd.ring.material.opacity = (1 - f) * .85 * (.1 + .9 * nd.vis); }
+      });
+      if (selected) { selRing.material.opacity = .9 * (.1 + .9 * nodes[selected].vis); selRing.scale.setScalar(3 + Math.sin(t * 3) * .12); } else selRing.material.opacity = 0;
+      edges.forEach(ed => {
+        ed.vis += (ed.tv - ed.vis) * Math.min(1, dt * 6);
+        ed.parts.forEach(pt => { const u = ((SET.flow ? t : 0) * pt.speed + pt.off) % 1; pt.sp.position.copy(ed.curve.getPoint(u)); pt.sp.userData.u = u; });
+      });
+      fades.forEach(f => {
+        let v = 1;
+        if (f.ref) { const ed = edges.find(x => x.e === f.ref); v = ed.vis; }
+        else { for (const id in nodes) { if (nodes[id].mesh.material === f.mat || nodes[id].outer.material === f.mat || nodes[id].glow.material === f.mat || (nodes[id].badge && nodes[id].badge.material === f.mat)) { v = nodes[id].vis; break; } } }
+        if (f.mat.map === GLOW_TEX && f.ref) { /* particle: also taper at the ends */ }
+        f.mat.opacity = f.base * (.1 + .9 * v);
+      });
+      // labels follow node vis
+      Object.values(nodes).forEach(nd => { nd.grp.children.forEach(c => { if (c.isSprite && c.material.map && c.material.map !== GLOW_TEX && c.material.map !== RING_TEX) c.material.opacity = .1 + .9 * nd.vis; }); });
+      renderer.render(scene, cam);
+    }
+  };
+  GRAPHS.push(api); return api;
+}
+
+let lastT = performance.now();
+function loop(now) {
+  const dt = Math.min(.05, (now - lastT) / 1000); lastT = now;
+  const t = now / 1000;
+  GRAPHS.forEach(g => { if (g.visible()) g.frame(t, dt); });
+  requestAnimationFrame(loop);
+}
+
+/* ---------- topology card (stage + overlays + explanation) ---------- */
+function topoMarkup(id, tall) {
+  return '<div class="card p-4 sm:p-5" id="' + id + '-card">' +
+    '<div class="flex flex-wrap items-center justify-between gap-3 px-1">' +
+      '<div class="min-w-0"><h2 class="font-display text-[17px] font-semibold flex items-center gap-2"><span class="text-mute">' + I('network') + '</span>Kubernetes cluster topology</h2>' +
+      '<p class="text-[12.5px] text-mute mt-1">Each shape is a Kubernetes object. Red lines are routes an attacker could use.</p></div>' +
+      '<div class="flex items-center gap-2 bg-soft rounded-full px-3.5 h-10 text-[13px] font-medium"><svg viewBox="0 0 32 32" class="w-4 h-4"><circle cx="16" cy="16" r="15" fill="#326CE5"/></svg>kind-sentrymesh<span class="text-mute">' + I('chev', 'w-4 h-4') + '</span></div>' +
+    '</div>' +
+    '<div class="relative mt-3.5 rounded-[22px] overflow-hidden stage ' + (tall ? 'h-[460px] md:h-[600px]' : 'h-[400px] sm:h-[450px]') + '" data-stage>' +
+      '<div class="absolute top-3 left-3 glass rounded-full pl-2.5 pr-3.5 h-8 flex items-center gap-2 text-[11.5px] text-white/80 z-10"><span class="w-1.5 h-1.5 rounded-full bg-green-400 pulse-dot"></span>Drag to rotate · tap a shape for details</div>' +
+      '<div data-inspector class="absolute z-10 glass rounded-2xl p-3.5 text-white left-3 right-3 bottom-[62px] sm:left-auto sm:right-3 sm:top-3 sm:bottom-auto sm:w-[270px]"></div>' +
+      '<div class="absolute bottom-3 left-3 glass rounded-2xl px-3.5 py-2.5 z-10 text-[11.5px] text-white/80 hidden sm:block space-y-1.5">' +
+        '<div class="flex items-center gap-2"><span class="w-6 h-0.5 bg-[#6EE7B0]"></span>Normal connection</div><div class="flex items-center gap-2"><span class="w-6 h-0.5 bg-[#ff4d5e]"></span>Potential attack path</div></div>' +
+      '<div class="absolute bottom-3 right-3 glass rounded-full p-1 flex items-center gap-0.5 z-10 text-white">' +
+        '<button data-z="in" class="w-8 h-8 grid place-items-center rounded-full hover:bg-white/10" aria-label="Zoom in">' + I('plus', 'w-4 h-4') + '</button>' +
+        '<button data-z="out" class="w-8 h-8 grid place-items-center rounded-full hover:bg-white/10" aria-label="Zoom out">' + I('minus', 'w-4 h-4') + '</button>' +
+        '<button data-z="fit" class="w-8 h-8 grid place-items-center rounded-full hover:bg-white/10" aria-label="Reset view">' + I('fit', 'w-4 h-4') + '</button></div>' +
+    '</div>' +
+    '<div class="mt-3.5 flex flex-wrap items-center gap-2 px-1"><span class="text-[12.5px] text-mute mr-1">Highlight a path</span><div data-pills class="flex flex-wrap gap-2"></div></div>' +
+  '</div>';
+}
+const TOPOS = {};
+function ensureTopo(hostId, mode) {
+  if (TOPOS[hostId]) return;
+  const host = $('#' + hostId); host.innerHTML = topoMarkup(hostId, mode === 'cluster');
+  const card = host.firstElementChild; const stage = $('[data-stage]', card);
+  const g = createGraph(stage, id => renderInspector(card, id));
+  TOPOS[hostId] = { card, g };
+  $$('[data-z]', card).forEach(b => b.addEventListener('click', () => { const z = b.dataset.z; z === 'in' ? g.zoomBy(1.2) : z === 'out' ? g.zoomBy(.83) : g.reset(); }));
+  $('[data-pills]', card).addEventListener('click', e => { const b = e.target.closest('[data-pill]'); if (!b) return; setFocus(b.dataset.pill === 'all' ? null : b.dataset.pill); });
+  g.setFocus(S.focus); renderPills(); renderInspector(card, null);
+}
+function setFocus(id) { S.focus = id; Object.values(TOPOS).forEach(t => t.g.setFocus(id)); renderPills(); Object.values(TOPOS).forEach(t => renderInspector(t.card, null)); }
+function renderPills() {
+  const items = [['all','All paths'], ...PATHS.filter(p => p.inGraph).map(p => [p.id, p.id + ' · ' + p.score.toFixed(2)])];
+  Object.values(TOPOS).forEach(t => { $('[data-pills]', t.card).innerHTML = items.map(([id, l]) => { const on = (S.focus || 'all') === id; return '<button data-pill="' + id + '" class="px-3.5 h-9 rounded-full text-[12.5px] font-medium transition ' + (on ? 'bg-night text-white' : 'bg-soft text-ink hover:brightness-95') + '" aria-pressed="' + on + '">' + l + '</button>'; }).join(''); });
+}
+function renderInspector(card, nodeId) {
+  const box = $('[data-inspector]', card);
+  if (nodeId) {
+    const n = NODES.find(x => x.id === nodeId);
+    box.innerHTML = '<div class="flex items-start justify-between gap-2"><div><div class="font-display text-[16px] font-semibold leading-tight">' + n.label + '</div><div class="text-[11.5px] text-white/55 mt-0.5">' + n.kind + '</div></div><span class="mt-0.5 w-2.5 h-2.5 rounded-full shrink-0" style="background:#' + COL[n.type].toString(16).padStart(6, '0') + '"></span></div>' +
+      '<p class="mt-2.5 text-[12.5px] leading-relaxed text-white/85">' + n.what + '</p><p class="mt-2 text-[12.5px] leading-relaxed text-white/60"><span class="text-lime font-medium">Why it matters.</span> ' + n.why + '</p>';
+  } else if (S.focus) {
+    const p = PATHS.find(x => x.id === S.focus);
+    box.innerHTML = '<div class="flex items-center gap-2"><span class="px-2 h-6 rounded-full bg-crit/90 text-[11px] font-semibold grid place-items-center">' + p.id + '</span><span class="num text-[15px] font-semibold">' + p.score.toFixed(2) + ' / 10</span></div>' +
+      '<div class="mt-2 font-display text-[15px] font-semibold leading-snug">' + p.title + '</div><p class="mt-1.5 text-[12.5px] text-white/70 leading-relaxed">' + p.summary + '</p>' +
+      '<button data-open="' + p.id + '" class="mt-3 text-[12.5px] font-medium text-lime flex items-center gap-1.5 hover:underline">See the steps ' + I('arrow', 'w-3.5 h-3.5') + '</button>';
+    $('[data-open]', box).addEventListener('click', () => { S.sel = p.id; go('paths'); renderPathList(); });
+  } else {
+    box.innerHTML = '<div class="font-display text-[15px] font-semibold">How to read this</div><ul class="mt-2 space-y-1.5 text-[12.5px] text-white/70 leading-relaxed"><li>Blue cubes are workloads, green orbs are service accounts, purple gems are roles.</li><li>Glowing red lines show two routes to powerful permissions.</li><li>Tap a shape to learn what it is.</li></ul>';
+  }
+}
+
+/* =====================================================================
+   DASHBOARD
+   ===================================================================== */
+function sparkPath(data, w, h) {
+  const mx = Math.max(...data), mn = Math.min(...data);
+  const pts = data.map((v, i) => [i / (data.length - 1) * w, h - 4 - ((v - mn) / (mx - mn || 1)) * (h - 10)]);
+  let d = 'M' + pts[0].join(',');
+  for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], cx = (x0 + x1) / 2; d += ' C' + cx + ',' + y0 + ' ' + cx + ',' + y1 + ' ' + x1 + ',' + y1; }
+  return d;
+}
+function renderStats() {
+  const stats = [
+    { l:'Total workloads', n:28, d:'↑ +12%', cap:'Pods, deployments and daemon sets', ic:'box', bg:'#F3F7C4', col:'#9BB300', sp:[4,5,5,7,6,8,7,9,8,10,9,12] , dc:'text-green-600' },
+    { l:'Security findings', n:28, d:'↑ +3 new', cap:'Issues from Trivy, Kubescape and RBAC checks', ic:'shield', bg:'#FBD5D8', col:'#F0414F', sp:[8,7,9,6,7,5,8,9,7,10,8,11], dc:'text-crit' },
+    { l:'High-risk paths', n:4, d:'↑ +1', cap:'Attack paths scoring 6.0 or higher', ic:'warn', bg:'#FDE9C2', col:'#F0414F', sp:[6,4,7,3,6,4,5,3,6,4,7,5], dc:'text-crit' },
+    { l:'Namespaces', n:6, d:'↑ +0', cap:'Groups of resources included in the scan', ic:'layers', bg:'#F3F7C4', col:'#9BB300', sp:[5,5,6,5,6,6,5,6,6,7,6,6], dc:'text-green-600' }
+  ];
+  $('#stats').innerHTML = stats.map((s, i) =>
+    '<div class="card p-4 sm:p-5 relative overflow-hidden"><div class="flex items-start gap-3"><div class="w-12 h-12 rounded-2xl grid place-items-center shrink-0" style="background:' + s.bg + ';color:#14191C">' + I(s.ic, 'w-6 h-6') + '</div>' +
+    '<div class="min-w-0"><div class="text-[13px] text-mute">' + s.l + '</div><div class="num text-[34px] leading-none font-semibold mt-1" data-count="' + s.n + '">0</div><div class="text-[12px] font-semibold mt-1.5 ' + s.dc + '">' + s.d + '</div></div></div>' +
+    '<svg viewBox="0 0 120 40" class="absolute right-3 top-4 w-[42%] h-10 hidden sm:block" preserveAspectRatio="none"><defs><linearGradient id="sg' + i + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + s.col + '" stop-opacity=".28"/><stop offset="1" stop-color="' + s.col + '" stop-opacity="0"/></linearGradient></defs>' +
+    '<path d="' + sparkPath(s.sp, 120, 40) + ' L120,40 L0,40Z" fill="url(#sg' + i + ')"/><path class="draw" pathLength="400" d="' + sparkPath(s.sp, 120, 40) + '" fill="none" stroke="' + s.col + '" stroke-width="2" stroke-linecap="round"/></svg>' +
+    '<p class="text-[12px] text-mute mt-3.5 leading-snug">' + s.cap + '</p></div>').join('');
+  $$('[data-count]').forEach(el => { const to = +el.dataset.count; if (REDUCED) { el.textContent = to; return; } const t0 = performance.now(); (function tick(now) { const p = Math.min(1, (now - t0) / 900); el.textContent = Math.round(to * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(tick); })(t0); });
+}
+function renderDonut() {
+  const total = Object.values(SEV).reduce((a, s) => a + s.n, 0), R = 46, C = 2 * Math.PI * R; let off = 0;
+  const svg = $('#donut'); const gap = 3;
+  let html = '<circle cx="60" cy="60" r="' + R + '" fill="none" stroke="var(--soft)" stroke-width="13"/>';
+  Object.entries(SEV).forEach(([k, s], i) => { const len = s.n / total * C; html += '<circle class="seg" data-len="' + Math.max(0, len - gap) + '" cx="60" cy="60" r="' + R + '" fill="none" stroke="' + s.c + '" stroke-width="13" stroke-linecap="round" stroke-dasharray="0 ' + C + '" stroke-dashoffset="' + (-off) + '"><title>' + k + ': ' + s.n + '</title></circle>'; off += len; });
+  svg.innerHTML = html;
+  requestAnimationFrame(() => requestAnimationFrame(() => $$('.seg', svg).forEach(c => c.setAttribute('stroke-dasharray', c.dataset.len + ' ' + C))));
+  $('#sevLegend').innerHTML = Object.entries(SEV).map(([k, s]) => '<li><div class="flex items-center gap-2.5"><span class="w-3 h-3 rounded-full" style="background:' + s.c + '"></span><span class="capitalize flex-1">' + k + '</span><span class="num font-semibold">' + s.n + '</span></div><div class="mt-1.5 h-1 rounded-full bg-soft overflow-hidden"><div class="h-full rounded-full" style="width:' + (s.n / 12 * 100) + '%;background:' + s.c + '"></div></div></li>').join('');
+}
+function pathBadge(p) { return '<span class="shrink-0 w-11 h-9 rounded-xl grid place-items-center text-[12.5px] font-semibold" style="background:' + (p.sev === 'critical' ? '#FBD5D8' : p.sev === 'high' ? '#FDE9C2' : '#F6F3BD') + ';color:#14191C">' + p.id + '</span>'; }
+function scorePill(p) { return '<span class="num shrink-0 px-3 h-8 rounded-full grid place-items-center text-[13px] font-semibold text-[#14191C]" style="background:' + (p.sev === 'critical' ? '#FFB3B9' : p.sev === 'high' ? '#FFC976' : '#EFE98A') + '">' + p.score.toFixed(2) + '</span>'; }
+function renderDashPaths() {
+  const top = [...PATHS].sort((a, b) => b.score - a.score).slice(0, 2);
+  $('#dashPaths').innerHTML = top.map(p => '<div class="rounded-2xl bg-soft"><button data-dp="' + p.id + '" class="w-full flex items-center gap-3 p-3 text-left" aria-expanded="false">' + pathBadge(p) + '<div class="min-w-0 flex-1"><div class="text-[13px] font-semibold leading-snug">' + p.title + '</div><div class="text-[12px] text-mute truncate">' + p.short + '</div></div>' + scorePill(p) + '<span class="text-mute transition-transform" data-chev>' + I('chev', 'w-4 h-4') + '</span></button>' +
+    '<div data-dp-body hidden class="px-3 pb-3 text-[12.5px] text-mute leading-relaxed"><p>' + p.summary + '</p><button data-dp-open="' + p.id + '" class="mt-2 text-ink font-medium underline underline-offset-2">Read the steps and fix</button></div></div>').join('');
+  if (!renderDashPaths._bound) { renderDashPaths._bound = true; $('#dashPaths').addEventListener('click', e => {
+    const o = e.target.closest('[data-dp-open]'); if (o) { S.sel = o.dataset.dpOpen; go('paths'); renderPathList(); return; }
+    const b = e.target.closest('[data-dp]'); if (!b) return;
+    const body = b.nextElementSibling, open = body.hidden; body.hidden = !open; b.setAttribute('aria-expanded', open); $('[data-chev]', b).style.transform = open ? 'rotate(180deg)' : '';
+    if (open) setFocus(b.dataset.dp);
+  }); }
+}
+function renderRecent() {
+  const order = [...PATHS].sort((a, b) => b.score - a.score).slice(0, 5).map(x => x.id);
+  $('#recent').innerHTML = !order.length ? '<li class="text-[13px] text-mute py-2">No attack paths in the latest scan.</li>' : order.map(id => { const p = PATHS.find(x => x.id === id); return '<li><button data-rf="' + p.id + '" class="w-full flex items-center gap-3 py-2.5 text-left hover:bg-soft rounded-xl px-1.5 -mx-1.5"><span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:' + sevColor(p.sev) + '"></span><span class="w-9 h-7 shrink-0 rounded-lg bg-soft grid place-items-center text-[11.5px] font-semibold">' + p.id + '</span><span class="min-w-0 flex-1"><span class="block text-[13px] font-medium leading-snug truncate">' + p.title + '</span><span class="block text-[11.5px] text-mute truncate">' + p.short + '</span></span><span class="text-[11px] text-mute shrink-0">' + p.ago + '</span></button></li>'; }).join('');
+  if (!renderRecent._bound) { renderRecent._bound = true; $('#recent').addEventListener('click', e => { const b = e.target.closest('[data-rf]'); if (!b) return; S.sel = b.dataset.rf; go('paths'); renderPathList(); }); }
+}
+function renderChips() {
+  const chips = ['Explain R5 finding', 'How to fix cluster-admin risk?', 'Show attack path for web-portal'];
+  $('#miniChips').innerHTML = chips.map(c => '<button class="px-3 h-8 rounded-full bg-soft text-[12px] hover:brightness-95" data-ask="' + c + '">' + c + '</button>').join('');
+  $('#chatChips').innerHTML = ['Explain R5 finding', 'How to fix cluster-admin risk?', 'Show attack path for web-portal', 'How is the score calculated?', 'What should I fix first?'].map(c => '<button class="px-3.5 h-9 rounded-full bg-soft text-[12.5px] hover:brightness-95" data-ask="' + c + '">' + c + '</button>').join('');
+}
+document.addEventListener('click', e => { const a = e.target.closest('[data-ask]'); if (a) { go('assistant'); ask(a.dataset.ask); } });
+$('#miniAsk').addEventListener('submit', e => { e.preventDefault(); const v = $('#miniInput').value.trim(); if (!v) return; $('#miniInput').value = ''; go('assistant'); ask(v); });
+
+/* ---------- activity log + scan ---------- */
+const LOG = [];
+(function seedLog() {
+  const base = Date.now() - 28000; [['Scanning namespace: default','ok'],['Analyzing RBAC configurations','ok'],['Found 2 new security findings','warn'],['Generating attack paths','ok'],['Scan completed','ok']].forEach(([text, tone], i) => LOG.push({ t:hms(new Date(base + i * 6000)), text, tone }));
+})();
+function renderLog() {
+  const dot = t => t === 'warn' ? 'bg-med' : 'bg-green-500';
+  $('#dashLog').innerHTML = LOG.slice(-5).map(l => '<li class="flex items-center gap-3 text-[13px]"><span class="w-2.5 h-2.5 rounded-full ' + dot(l.tone) + '"></span><span class="flex-1 min-w-0 truncate">' + l.text + '</span><span class="num text-[12px] text-mute">' + l.t + '</span></li>').join('');
+  const full = $('#fullLog'); full.innerHTML = LOG.map(l => '<li class="flex gap-3"><span class="num text-white/40 shrink-0">' + l.t + '</span><span class="' + (l.tone === 'warn' ? 'text-med' : 'text-white/90') + '">' + l.text + '</span></li>').join(''); full.scrollTop = full.scrollHeight;
+}
+function pushLog(text, tone = 'ok') { LOG.push({ t:hms(new Date()), text, tone }); renderLog(); }
+const scan = { running:false, stage:-1, done:true };
+function renderStages() {
+  $('#stages').innerHTML = STAGES.map(([t, d], i) => { const st = scan.done ? 'done' : i < scan.stage ? 'done' : i === scan.stage ? 'now' : 'todo';
+    return '<li class="flex gap-3.5 p-3 rounded-2xl ' + (st === 'now' ? 'bg-lime/40' : '') + '" ' + (st === 'now' ? 'style="background:rgba(230,243,74,.35)"' : '') + '><span class="w-7 h-7 rounded-full grid place-items-center shrink-0 mt-0.5 ' + (st === 'done' ? 'bg-night text-lime' : st === 'now' ? 'bg-lime text-[#14191C]' : 'bg-soft text-mute') + '">' + (st === 'done' ? I('check', 'w-4 h-4') : st === 'now' ? '<span class="w-2 h-2 rounded-full bg-[#14191C] pulse-dot"></span>' : '<span class="text-[12px] font-semibold">' + (i + 1) + '</span>') + '</span>' +
+      '<div class="min-w-0"><div class="text-[14px] font-semibold ' + (st === 'todo' ? 'text-mute' : '') + '">' + t + '</div><div class="text-[12.5px] text-mute leading-snug">' + d + '</div></div></li>'; }).join('');
+  const pct = scan.done ? 100 : Math.round(scan.stage / STAGES.length * 100);
+  $('#scanPct').textContent = pct + '%'; $('#scanRing').style.strokeDashoffset = 314.16 * (1 - pct / 100);
+  $('#scanState').textContent = scan.done ? 'Last scan completed' : 'Scanning…';
+  $('#scanSub').textContent = scan.done ? '28 workloads · 5 attack paths found' : STAGES[Math.max(0, scan.stage)][0];
+  $('#scanBtn2').disabled = scan.running; $('#startScan').disabled = scan.running;
+  $('#logTail').textContent = scan.running ? 'working: ' + STAGES[Math.max(0, scan.stage)][0].toLowerCase() : 'idle';
+}
+async function runScan() {
+  if (typeof API !== 'undefined' && API.ready) return API.scan();
+  if (scan.running) return; scan.running = true; scan.done = false; scan.stage = 0; go('scan');
+  const target = ($('#scanTarget').value || 'sentrymesh-demo').trim();
+  renderStages();
+  for (let i = 0; i < STAGES.length; i++) {
+    scan.stage = i; renderStages();
+    for (const line of STAGES[i][2]) { await sleep(REDUCED ? 80 : 650); pushLog(line.replace('{t}', target), /Critical|flagged|bound/.test(line) ? 'warn' : 'ok'); }
+    await sleep(REDUCED ? 40 : 250);
+  }
+  scan.running = false; scan.done = true; renderStages(); toast('Scan complete: 5 attack paths, 4 above 6.0');
+}
+$('#startScan').addEventListener('click', runScan); $('#scanBtn2').addEventListener('click', runScan);
+$('#scanTarget').addEventListener('keydown', e => { if (e.key === 'Enter') runScan(); });
+
+/* ---------- cluster view extras ---------- */
+function renderLayers() { $('#layerCards').innerHTML = LAYERS.map(([t, s, d, c]) => '<div class="card p-5"><div class="flex items-center gap-2.5"><span class="w-3 h-3 rounded-full" style="background:' + c + '"></span><h3 class="font-display text-[16px] font-semibold">' + t + '</h3></div><div class="text-[12px] text-mute mt-1">' + s + '</div><p class="mt-2.5 text-[13px] leading-relaxed">' + d + '</p></div>').join(''); }
+
+/* ---------- attack paths view ---------- */
+function renderPathList() {
+  $('#pathList').innerHTML = [...PATHS].sort((a, b) => b.score - a.score).map(p => { const on = S.sel === p.id;
+    return '<button data-pl="' + p.id + '" class="w-full text-left rounded-[22px] p-4 flex items-center gap-3 transition ' + (on ? 'bg-night text-white shadow-xl' : 'bg-card hover:brightness-[.98]') + '" aria-pressed="' + on + '">' +
+      '<span class="shrink-0 w-11 h-9 rounded-xl grid place-items-center text-[12.5px] font-semibold ' + (on ? 'bg-lime text-[#14191C]' : 'bg-soft') + '">' + p.id + '</span>' +
+      '<span class="min-w-0 flex-1"><span class="block text-[13.5px] font-semibold leading-snug">' + p.title + '</span><span class="block text-[12px] truncate ' + (on ? 'text-white/55' : 'text-mute') + '">' + p.ns + ' · ' + p.short + '</span></span>' + scorePill(p) + '</button>'; }).join('');
+  renderPathDetail();
+}
+$('#pathList').addEventListener('click', e => { const b = e.target.closest('[data-pl]'); if (!b) return; S.sel = b.dataset.pl; const p = PATHS.find(x => x.id === S.sel); if (p && p.inGraph) setFocus(p.id); renderPathList(); });
+function renderPathDetail() {
+  const p = PATHS.find(x => x.id === S.sel);
+  if (!p) { $('#pathDetail').innerHTML = '<p class="p-6 text-mute">No attack paths were found in the latest scan.</p>'; return; }
+  const sc = score(p.inp);
+  const bars = [['Vulnerability', sc.parts[0], 4, '#F0414F', 'Worst CVSS ' + p.inp.cvss], ['Exposure', sc.parts[1], 2.5, '#FF9F1C', EXPOSURE[p.expKey][1]], ['Privilege', sc.parts[2], 2, '#A78BFA', PRIVILEGE[p.privKey][1]], ['Chain length', sc.parts[3], 1.5, '#3B82F6', p.inp.hops + ' steps']];
+  $('#pathDetail').innerHTML = '<div class="fade-in">' +
+    '<div class="flex flex-wrap items-start justify-between gap-4"><div class="min-w-0"><div class="flex items-center gap-2 text-[12.5px] text-mute"><span class="px-2.5 h-6 rounded-full bg-soft grid place-items-center font-semibold text-ink">' + p.id + '</span>' + p.tech[0] + ' · ' + p.tech[1] + '</div><h2 class="font-display text-[24px] leading-tight font-semibold mt-2.5 max-w-[30ch]">' + p.title + '</h2><p class="mt-2 text-mute max-w-[56ch] leading-relaxed">' + p.summary + '</p></div>' +
+    '<div class="text-right"><div class="num text-[48px] leading-none font-semibold">' + p.score.toFixed(2) + '</div><div class="text-[12px] text-mute mt-1 capitalize">' + p.sev + ' · ' + p.ev + '</div></div></div>' +
+    '<div class="mt-6 flex flex-wrap items-center gap-2" aria-label="Route">' + p.chain.map((c, i) => (i ? '<span class="text-mute">' + I('arrow', 'w-4 h-4') + '</span>' : '') + '<span class="px-3.5 h-9 rounded-full grid place-items-center text-[12.5px] font-medium ' + (i === 0 ? 'bg-night text-white' : 'bg-soft') + '">' + c + '</span>').join('') + '</div>' +
+    (p.inGraph ? '<button data-see3d class="mt-4 h-10 px-4 rounded-full bg-lime text-[#14191C] text-[13px] font-semibold flex items-center gap-2 hover:brightness-95">' + I('box', 'w-4 h-4') + 'Show in 3D graph</button>' : '') +
+    '<div class="grid xl:grid-cols-2 gap-8 mt-8"><div><h3 class="font-display text-[16px] font-semibold">How an attacker would do it</h3><ol class="mt-3.5 space-y-0">' + p.steps.map((s, i) => '<li class="flex gap-3.5"><div class="flex flex-col items-center"><span class="w-7 h-7 rounded-full bg-night text-lime grid place-items-center text-[12px] font-semibold shrink-0">' + (i + 1) + '</span>' + (i < p.steps.length - 1 ? '<span class="w-px flex-1 bg-line my-1"></span>' : '') + '</div><div class="pb-5"><div class="text-[13.5px] font-semibold leading-snug">' + s[0] + '</div><div class="text-[12.5px] text-mute leading-relaxed mt-0.5">' + s[1] + '</div></div></li>').join('') + '</ol></div>' +
+    '<div><h3 class="font-display text-[16px] font-semibold">Why it scores ' + p.score.toFixed(2) + '</h3><div class="mt-3.5 space-y-3.5">' + bars.map(([l, v, mx, c, note]) => '<div><div class="flex justify-between text-[12.5px]"><span class="font-medium">' + l + ' <span class="text-mute font-normal">· ' + note + '</span></span><span class="num font-semibold">+' + v.toFixed(2) + '</span></div><div class="mt-1.5 h-2 rounded-full bg-soft overflow-hidden"><div class="h-full rounded-full" style="width:' + Math.min(100, v / mx * 100) + '%;background:' + c + ';transition:width .8s cubic-bezier(.2,.7,.2,1)"></div></div></div>').join('') + '</div>' +
+    '<p class="mt-3.5 text-[12px] text-mute leading-relaxed">Evidence is “' + p.ev + '”, so the multiplier is ×' + sc.mult + '. A runtime signal would raise it.</p></div></div>' +
+    '<div class="mt-7 rounded-2xl bg-soft p-5"><h3 class="font-display text-[16px] font-semibold">What to do</h3><ul class="mt-2.5 space-y-2">' + p.fix.map(f => '<li class="flex gap-2.5 text-[13px] leading-relaxed"><span class="mt-0.5 text-[#7a9a00]">' + I('check', 'w-4 h-4') + '</span>' + f + '</li>').join('') + '</ul><button data-ask="Explain ' + p.id + ' finding" class="mt-3.5 text-[12.5px] font-medium underline underline-offset-2">Ask the assistant about this</button></div></div>';
+  const b = $('[data-see3d]', $('#pathDetail')); if (b) b.addEventListener('click', () => { setFocus(p.id); go('cluster'); });
+  requestAnimationFrame(() => $$('#pathDetail [style*="width"]').forEach(el => el.style.width = el.style.width));
+}
+
+/* ---------- findings ---------- */
+function renderFindings() {
+  const sevs = ['all', 'critical', 'high', 'medium'];
+  $('#sevFilter').innerHTML = sevs.map(s => { const on = S.sevFilter === s; const n = s === 'all' ? FINDINGS.length : FINDINGS.filter(f => f.sev === s).length; return '<button data-sf="' + s + '" class="px-4 h-9 rounded-full text-[12.5px] font-medium capitalize transition flex items-center gap-2 ' + (on ? 'bg-night text-white' : 'bg-soft hover:brightness-95') + '" aria-pressed="' + on + '">' + (s !== 'all' ? '<span class="w-2 h-2 rounded-full" style="background:' + sevColor(s) + '"></span>' : '') + s + ' <span class="opacity-60">' + n + '</span></button>'; }).join('');
+  const rows = FINDINGS.filter(f => S.sevFilter === 'all' || f.sev === S.sevFilter);
+  $('#findList').innerHTML = rows.map(f => '<li><details class="group"><summary class="flex items-center gap-3 py-3.5 px-1.5 rounded-xl hover:bg-soft"><span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:' + sevColor(f.sev) + '"></span><span class="min-w-0 flex-1"><span class="block text-[13.5px] font-medium leading-snug">' + f.title + '</span><span class="block text-[12px] text-mute truncate">' + f.res + ' · ' + f.ns + '</span></span><span class="hidden sm:inline-grid px-2.5 h-7 rounded-full bg-soft text-[11.5px] place-items-center">' + f.src + '</span><span class="text-mute transition group-open:rotate-180">' + I('chev', 'w-4 h-4') + '</span></summary>' +
+    '<div class="grid sm:grid-cols-2 gap-3 pb-4 px-1.5"><div class="rounded-2xl bg-soft p-4"><div class="text-[12px] font-semibold mb-1">What it means</div><p class="text-[12.5px] text-mute leading-relaxed">' + f.what + '</p></div><div class="rounded-2xl bg-soft p-4"><div class="text-[12px] font-semibold mb-1">How to fix</div><p class="text-[12.5px] text-mute leading-relaxed">' + f.fix + '</p></div></div></details></li>').join('');
+  $('#findCount').textContent = 'Showing ' + rows.length + ' of the top ' + FINDINGS.length + ' findings (28 in total, sorted by risk).';
+}
+$('#sevFilter').addEventListener('click', e => { const b = e.target.closest('[data-sf]'); if (!b) return; S.sevFilter = b.dataset.sf; renderFindings(); });
+
+/* ---------- assistant ---------- */
+function bubble(role, text) {
+  const d = document.createElement('div'); d.className = 'flex fade-in ' + (role === 'user' ? 'justify-end' : 'gap-3');
+  const inner = document.createElement('div');
+  if (role === 'user') { inner.className = 'max-w-[85%] bg-night text-white rounded-[22px] rounded-br-md px-4 py-2.5 text-[13.5px] leading-relaxed'; inner.textContent = text; d.append(inner); }
+  else { d.innerHTML = '<span class="w-8 h-8 rounded-full bg-lime text-[#14191C] grid place-items-center shrink-0">' + I('shield', 'w-4 h-4') + '</span>'; inner.className = 'max-w-[88%] bg-soft rounded-[22px] rounded-tl-md px-4 py-3 text-[13.5px] leading-relaxed whitespace-pre-wrap'; inner.textContent = text; d.append(inner); }
+  $('#chatLog').append(d); $('#chatLog').scrollTop = 1e6; return inner;
+}
+let asking = false;
+async function ask(q) {
+  if (asking) return; asking = true; bubble('user', q);
+  const l = q.toLowerCase(); const hit = ANSWERS.find(a => a.k.some(k => l.includes(k))); const text = hit ? hit.t : FALLBACK;
+  const out = bubble('bot', ''); out.textContent = '…'; await sleep(REDUCED ? 0 : 450); out.textContent = '';
+  const words = text.split(/(\s+)/); for (let i = 0; i < words.length; i++) { out.textContent += words[i]; if (!REDUCED && i % 3 === 0) { await sleep(16); $('#chatLog').scrollTop = 1e6; } }
+  if (hit && hit.focus) { const b = document.createElement('button'); b.className = 'mt-3 block h-9 px-4 rounded-full bg-night text-white text-[12.5px] font-semibold'; b.textContent = 'Show ' + hit.focus + ' in the 3D graph'; b.addEventListener('click', () => { setFocus(hit.focus); go('cluster'); }); out.append(b); }
+  $('#chatLog').scrollTop = 1e6; asking = false;
+}
+$('#chatForm').addEventListener('submit', e => { e.preventDefault(); const v = $('#chatInput').value.trim(); if (!v) return; $('#chatInput').value = ''; ask(v); });
+
+/* ---------- reports ---------- */
+function fillSelect(sel, map, def) { sel.innerHTML = Object.entries(map).map(([k, v]) => '<option value="' + k + '"' + (k === def ? ' selected' : '') + '>' + v[1] + ' (' + v[0] + ')</option>').join(''); }
+function renderCalc() {
+  const i = { cvss:+$('#in-cvss').value, hops:+$('#in-hops').value, exp:EXPOSURE[$('#in-exp').value][0], priv:PRIVILEGE[$('#in-priv').value][0], ev:EVIDENCE[$('#in-ev').value][0] };
+  $('#o-cvss').textContent = i.cvss.toFixed(1); $('#o-hops').textContent = i.hops;
+  const r = score(i); $('#calcScore').textContent = r.final.toFixed(2);
+  const band = r.final >= 6.5 ? ['Critical', '#F0414F'] : r.final >= 6 ? ['High', '#FF9F1C'] : r.final >= 4.5 ? ['Medium', '#E3DC2F'] : ['Low', '#AEB4B0'];
+  $('#calcBand').innerHTML = '<span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full" style="background:' + band[1] + '"></span>' + band[0] + '</span>';
+  const rows = [['Vulnerability', r.parts[0], 4, '#F0414F'], ['Exposure', r.parts[1], 2.5, '#FF9F1C'], ['Privilege', r.parts[2], 2, '#A78BFA'], ['Chain length', r.parts[3], 1.5, '#60A5FA']];
+  $('#calcBars').innerHTML = rows.map(([l, v, mx, c]) => '<div><div class="flex justify-between text-[12.5px]"><span class="text-white/80">' + l + '</span><span class="num">+' + v.toFixed(2) + '</span></div><div class="mt-1.5 h-2 rounded-full bg-white/10 overflow-hidden"><div class="h-full rounded-full" style="width:' + Math.min(100, v / mx * 100) + '%;background:' + c + ';transition:width .4s"></div></div></div>').join('');
+  $('#calcNote').textContent = 'Sum ' + r.base.toFixed(2) + ' × evidence ' + r.mult + ' = ' + r.final.toFixed(2) + (r.mult > 1 ? '. Runtime evidence makes the same weakness count for more.' : '. Add runtime evidence to see the multiplier apply.');
+}
+function setupCalc() {
+  fillSelect($('#in-exp'), EXPOSURE, 'cluster_ip'); fillSelect($('#in-priv'), PRIVILEGE, 'secrets_or_pods_admin'); fillSelect($('#in-ev'), EVIDENCE, 'potential');
+  $$('#view-reports input, #view-reports select').forEach(el => el.addEventListener('input', renderCalc));
+  $$('[data-preset]').forEach(b => b.addEventListener('click', () => { const p = PATHS.find(x => x.id === b.dataset.preset); if (!p) return; $('#in-cvss').value = p.inp.cvss; $('#in-hops').value = p.inp.hops; $('#in-exp').value = p.expKey; $('#in-priv').value = p.privKey; renderCalc(); }));
+  renderCalc();
+  $('#ruleGrid').innerHTML = RULES.map(([c, d, t]) => '<div class="rounded-2xl bg-soft p-4"><div class="flex items-center gap-2.5"><span class="w-9 h-7 rounded-lg bg-night text-lime grid place-items-center text-[12px] font-semibold">' + c + '</span><span class="text-[11.5px] text-mute">' + t + '</span></div><p class="mt-2.5 text-[13px] leading-snug">' + d + '</p></div>').join('');
+}
+
+/* ---------- settings ---------- */
+const TOGGLES = [['sway','Gentle camera sway','Slowly rocks the 3D graph so you can see depth. It pauses while you drag.'], ['flow','Traffic flow particles','Animated dots along each connection show which way traffic or an attack would move.']];
+function renderSettings() {
+  $('#settingList').innerHTML = TOGGLES.map(([k, t, d]) => '<div class="flex items-center gap-4 p-4"><div class="flex-1"><div class="text-[14px] font-semibold">' + t + '</div><div class="text-[12.5px] text-mute mt-0.5">' + d + '</div></div><button role="switch" data-sw="' + k + '" aria-checked="' + SET[k] + '" aria-label="' + t + '" class="relative w-12 h-7 rounded-full transition ' + (SET[k] ? 'bg-night' : 'bg-line') + '"><span class="absolute top-1 w-5 h-5 rounded-full transition-all ' + (SET[k] ? 'left-6 bg-lime' : 'left-1 bg-white') + '"></span></button></div>').join('') +
+    '<div class="p-4 flex items-center gap-4"><div class="flex-1"><div class="text-[14px] font-semibold">Theme</div><div class="text-[12.5px] text-mute mt-0.5">Follows your device by default.</div></div><div class="flex gap-1 bg-soft rounded-full p-1">' + ['auto','light','dark'].map(m => '<button data-theme="' + m + '" class="px-3.5 h-8 rounded-full text-[12.5px] font-medium capitalize hover:bg-card">' + m + '</button>').join('') + '</div></div>';
+}
+$('#settingList').addEventListener('click', e => {
+  const s = e.target.closest('[data-sw]'); if (s) { SET[s.dataset.sw] = !SET[s.dataset.sw]; renderSettings(); return; }
+  const t = e.target.closest('[data-theme]'); if (t) { const r = document.documentElement; t.dataset.theme === 'auto' ? r.removeAttribute('data-theme') : r.setAttribute('data-theme', t.dataset.theme); }
+});
+
+/* SentryMesh API integration: dashboard -> FastAPI endpoints.
+   Connects automatically when the server runs with SM_AUTH_DISABLED=true (loopback only);
+   otherwise click the status pill at the bottom right to sign in. */
+let _resolveBoot; const bootReady = new Promise(r => { _resolveBoot = r; });
+const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const REMEDIATION = {
+  R1:['Remove the public LoadBalancer/NodePort or put the service behind an authenticated ingress.','Patch or replace the vulnerable image.'],
+  R2:['Remove privileged: true and set allowPrivilegeEscalation: false.','Patch the vulnerable image.'],
+  R3:['Unbind the service account from cluster-admin or wildcard roles and use a scoped Role.','Patch the vulnerable image.'],
+  R4:['Remove the hostPath or container-runtime socket mount.','Patch the vulnerable image.'],
+  R5:['Narrow the service account role so it cannot read Secrets or create Pods.','Set automountServiceAccountToken: false if the pod does not call the API.'],
+  R6:['Investigate the pod now: runtime evidence shows an exec followed by a token read.','Rotate the service account token and restrict exec access.'],
+  R7:['Investigate now: runtime evidence shows a token read followed by Secret access or Pod creation.','Rotate credentials and review the audit log.']
+};
+const API = {
+  token: sessionStorage.getItem('sm_token') || '', user: null, latestJob: null, ready: false, authDisabled: false, scanMode: null,
+  async request(path, options = {}) {
+    const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+    if (this.token) headers.Authorization = 'Bearer ' + this.token;
+    const res = await fetch(path, { ...options, headers });
+    let body = null; try { body = await res.json(); } catch (_) {}
+    if (res.status === 401) { this.token=''; this.user=null; this.ready=false; sessionStorage.removeItem('sm_token'); this.setPill('Demo data · sign in required'); throw new Error(body?.detail || 'API requires authentication.'); }
+    if (!res.ok) throw new Error((typeof body?.detail === 'string' ? body.detail : body?.detail ? JSON.stringify(body.detail) : '') || `API request failed (${res.status})`);
+    return body;
+  },
+  setPill(text) { const pill = document.querySelector('#apiStatus'); if (pill) pill.textContent = text; },
+  async login(email, password) {
+    const data = await this.request('/auth/login', { method:'POST', body:JSON.stringify({email,password}) });
+    this.token = data.access_token; sessionStorage.setItem('sm_token', this.token); this.user = data.user;
+    await this.connect(); toast('Connected to SentryMesh API');
+  },
+  /* Works with a stored token, or with no token when the server has login disabled for local dev. */
+  async connect() {
+    try { const cfg = await this.request('/auth/config'); this.authDisabled = !!cfg.auth_disabled; this.scanMode = cfg.scan_mode || null; } catch (_) {}
+    this.user = await this.request('/auth/me');
+    this.ready = true;
+    await this.refresh();
+  },
+  logout(callServer = true) {
+    if (callServer && this.token) fetch('/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+this.token}}).catch(()=>{});
+    this.token=''; this.user=null; this.ready=false; sessionStorage.removeItem('sm_token');
+  },
+  async refresh() {
+    if (!this.ready) return;
+    const [paths, findings, assets, graph, scans, llm] = await Promise.all([
+      this.request('/paths'), this.request('/findings'), this.request('/assets'),
+      this.request('/graph'), this.request('/scans'), this.request('/llm/status')
+    ]);
+    // Per-path detail (ordered steps, techniques, explanation); capped so a huge scan stays responsive.
+    const details = {};
+    await Promise.all(paths.slice(0, 40).map(async p => { try { details[p.id] = await this.request('/paths/' + encodeURIComponent(p.id)); } catch (_) {} }));
+    this.paths=paths; this.details=details; this.findings=findings; this.assets=assets; this.graph=graph; this.scans=scans; this.llm=llm;
+    this.applyData();
+    const who = document.querySelector('#apiWho'); if (who && this.user) who.textContent = `${this.user.email} · ${this.user.role}`;
+    const sub=document.querySelector('#welcomeSub'); if(sub) sub.textContent=`Connected to FastAPI · ${assets.length} assets · ${findings.length} findings · ${paths.length} attack paths. LLM: ${llm.provider}${llm.reachable ? ' connected' : ' fallback mode'}.`;
+    const state=document.querySelector('#scanState'); if(state && scans.length) state.textContent='Latest scan: '+scans[0].status;
+    const scanSub=document.querySelector('#scanSub'); if(scanSub) scanSub.textContent=scans.length && scans[0].error_message ? scans[0].error_message.slice(0,140) : `${assets.length} assets · ${paths.length} attack paths · ${findings.length} findings`;
+    const statEls=[...document.querySelectorAll('#stats .card')];
+    if(statEls.length>=4){ statEls[0].querySelector('.num').textContent=assets.length; statEls[1].querySelector('.num').textContent=findings.length; statEls[2].querySelector('.num').textContent=paths.filter(p=>Number(p.risk_score)>=6.5).length; statEls[3].querySelector('.num').textContent=new Set(assets.map(a=>a.namespace).filter(Boolean)).size; }
+    const legend=document.querySelector('#sevLegend'); if(legend){ const counts={critical:0,high:0,medium:0,low:0}; findings.forEach(f=>{const s=String(f.severity||'low').toLowerCase(); if(counts[s]!==undefined) counts[s]++;}); legend.innerHTML=Object.entries(counts).map(([s,n])=>`<li class="flex items-center justify-between"><span class="flex items-center gap-2"><i class="w-2.5 h-2.5 rounded-full" style="background:${SEV[s]?.c||'#AEB4B0'}"></i>${s[0].toUpperCase()+s.slice(1)}</span><b>${n}</b></li>`).join(''); }
+    const donut=document.querySelector('#donut'); if(donut){const top=paths.length?Math.max(...paths.map(p=>Number(p.risk_score)||0)):0; const n=donut.parentElement?.querySelector('.num'); if(n)n.textContent=top.toFixed(2);}
+    this.setPill(this.authDisabled ? 'API connected · local mode' : 'API connected');
+  },
+  nearestKey(map, value, fallback) { const hit = Object.keys(map).find(k => Math.abs(map[k][0] - value) < 0.01); return hit || fallback; },
+  applyData() {
+    const seen = {};
+    const mapped = (this.paths || []).filter(p => p.status !== 'suppressed').map(p => {
+      const code = p.rule_code || 'R?'; seen[code] = (seen[code] || 0) + 1;
+      const id = seen[code] === 1 ? code : `${code}-${seen[code]}`;
+      const d = this.details?.[p.id] || {}; const bd = p.score_breakdown || {};
+      const steps = d.steps || [];
+      const chain = steps.length ? [steps[0].source_asset_name || 'start'].concat(steps.map(s => s.target_asset_name || ('finding ' + String(s.target_finding_id || '').slice(0, 8)))) : [p.primary_asset_name || 'workload'];
+      const tech = (d.techniques || [])[0];
+      const score = Number(p.risk_score) || 0;
+      const inp = { cvss:Number(bd.max_cvss)||0, exp:Number(bd.exposure)||0, priv:Number(bd.privilege)||0, hops:Number(bd.hops)||Math.max(1, steps.length), ev:Number(bd.evidence_multiplier)||1 };
+      return {
+        id, apiId:p.id, inGraph:false, ago:'',
+        title: esc(p.rule_name || code), short: esc(`${p.primary_asset_name || 'workload'} · ${p.primary_asset_namespace || 'cluster'}`), ns: esc(p.primary_asset_namespace || ''),
+        score, sev: score>=6.5?'critical':score>=6?'high':score>=4.5?'medium':'low', ev: esc(p.evidence_level || 'potential'), status: p.status,
+        chain: chain.map(esc), tech: tech ? [esc(tech.id), esc(tech.name)] : ['—', esc(p.rule_name || code)],
+        inp, expKey: this.nearestKey(EXPOSURE, inp.exp, 'cluster_ip'), privKey: this.nearestKey(PRIVILEGE, inp.priv, 'standard_user'),
+        summary: esc(d.explanation?.explanation_text || p.rule_name || code),
+        steps: steps.length ? steps.map(s => [esc(s.description || s.relation_type), esc((s.evidence || []).length + ' evidence item(s) attached · ' + (s.relation_type || ''))]) : [['Runtime-derived path', 'Steps come from observed event order.']],
+        fix: (REMEDIATION[code] || ['Review the evidence for each step and tighten the permissions involved.']).map(esc)
+      };
+    });
+    PATHS.splice(0, PATHS.length, ...mapped);
+    if (!PATHS.some(x => x.id === S.sel)) S.sel = PATHS.length ? [...PATHS].sort((a,b)=>b.score-a.score)[0].id : null;
+    const sevOk = x => ['critical','high','medium','low'].includes(x) ? x : 'low';
+    const mappedFindings=(this.findings||[]).map(f=>{ const det = f.detail || {}; return {
+      sev: sevOk(String(f.severity||'low').toLowerCase()),
+      title: esc(det.cve_id ? `${det.cve_id} in ${f.asset_name}` : (det.title || det.control_name || f.finding_type || 'Security finding')),
+      res: esc(f.asset_name || 'Unknown asset'), ns: esc(f.asset_namespace || 'cluster'), src: esc(f.source || 'SentryMesh'),
+      what: esc(det.description || det.title || det.control_name || f.finding_type || 'Finding returned by the backend.'),
+      fix: esc(det.fixed_version ? `Upgrade to ${det.fixed_version}.` : (det.remediation || 'Review the finding details and apply the recommended remediation.')) }; });
+    FINDINGS.splice(0, FINDINGS.length, ...mappedFindings);
+    renderDashPaths(); renderRecent(); renderPathList(); renderFindings();
+    const topology=document.querySelector('#topoDash .font-display'); if(topology) topology.textContent=`Kubernetes cluster topology · ${this.graph?.nodes?.length||0} graph nodes`;
+  },
+  async scan() {
+    if (!this.ready) { toast('Not connected to the API. Click the status pill (bottom right) to sign in, or start the server with SM_AUTH_DISABLED=true.'); return; }
+    if (scan.running) return;
+    const target=($('#scanTarget').value||'').trim();
+    // A typed target means "scan my cluster" (live). Otherwise defer to the server's SM_SCAN_MODE.
+    const body = target ? { mode:'live' } : {};
+    const modeLabel = target ? 'live' : (this.scanMode || 'server default');
+    try {
+      const result=await this.request('/scans',{method:'POST',body:JSON.stringify(body)});
+      this.latestJob=result.job_id; scan.running=true; scan.done=false; scan.stage=0; renderStages(); go('scan');
+      toast(`Scan queued (${modeLabel} mode): ${result.job_id.slice(0,8)}`);
+      for(let i=0;i<400;i++){
+        await sleep(1500); const job=await this.request('/scans/'+encodeURIComponent(result.job_id));
+        scan.stage = Math.min(STAGES.length-1, Math.floor(i/3)); renderStages();
+        $('#scanState').textContent='Scan '+job.status; $('#scanSub').textContent=`Job ${result.job_id.slice(0,8)} · ${job.job_type||modeLabel}`;
+        $('#logTail').textContent=job.status;
+        if(['completed','partial','failed'].includes(job.status)){
+          scan.running=false;scan.done=true;scan.stage=STAGES.length-1;renderStages();
+          const why = job.error_message ? ` — ${job.error_message}` : '';
+          pushLog(`Backend scan ${job.status}${why}`, job.status==='completed'?'ok':'warn');
+          await this.refresh(); toast(`Scan ${job.status}${why}`.slice(0,220)); return;
+        }
+      }
+      scan.running=false; scan.done=true; renderStages(); toast('Scan is still running; check Live Scan shortly.');
+    } catch(e){scan.running=false;scan.done=true;renderStages();toast('Scan failed: '+e.message);}
+  },
+  async ask(question) {
+    const selected=PATHS.find(p=>p.id===S.sel); const id=selected?.apiId;
+    const data=await this.request('/llm/chat',{method:'POST',body:JSON.stringify({question, ...(id?{path_id:id}:{})})});
+    return `${data.answer}\n\nModel: ${data.model} · Context: ${data.context_scope}`;
+  }
+};
+
+// With login enabled, the status pill prompts for credentials; in local no-login mode it just refreshes.
+document.querySelector('#apiStatus')?.addEventListener('click', async () => {
+  if (API.ready) { try { await API.refresh(); toast('Dashboard refreshed from API'); } catch (e) { toast(e.message); } return; }
+  try { await API.connect(); toast('Connected to SentryMesh API'); return; } catch (_) { /* needs credentials */ }
+  const email = window.prompt('SentryMesh API email', 'admin@sentrymesh.local');
+  if (!email) return;
+  const password = window.prompt('SentryMesh API password (set SM_ADMIN_PASSWORD, or use the generated startup password)');
+  if (password === null || password === '') return;
+  try { await API.login(email.trim(), password); }
+  catch (e) { toast('API connection failed: ' + e.message); }
+});
+
+// Chat goes to the real assistant once connected; the scripted demo answers remain only for offline demo mode.
+const demoAsk = ask;
+ask = async function(q){
+  if (!API.ready) return demoAsk(q);
+  if(asking)return; asking=true; bubble('user',q); const out=bubble('bot','Connecting to SentryMesh…');
+  try{out.textContent=await API.ask(q);}catch(e){out.textContent='Could not reach the assistant: '+e.message;}
+  $('#chatLog').scrollTop=1e6; asking=false;
+};
+$('#bellBtn').addEventListener('click',()=>{ if(API.ready)API.refresh().then(()=>toast('Dashboard refreshed from API')).catch(e=>toast(e.message)); else toast('Not connected: click the status pill to connect.'); });
+(async()=>{
+  await bootReady;  // render functions need the DOM hydrated first
+  try { await API.connect(); }
+  catch (e) { API.setPill(API.token ? 'Demo data · API unavailable' : 'Demo data · API not connected (click to sign in)'); }
+  setInterval(()=>{ if(API.ready) API.refresh().catch(()=>{}); },15000);
+})();
+
+/* =====================================================================
+   BOOT
+   ===================================================================== */
+function tickClock() { const d = new Date(); $('#clock').textContent = d.toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' }) + '  ' + d.toLocaleTimeString('en-US', { hour:'numeric', minute:'2-digit' }); }
+function boot() {
+  hydrate(); buildNav(); renderStats(); renderDonut(); renderDashPaths(); renderRecent(); renderChips(); renderLog(); renderStages(); renderLayers(); renderPathList(); renderFindings(); setupCalc(); renderSettings();
+  $('#welcomeSub').textContent = 'Monitor, detect and analyze security risks in your Kubernetes environment. Since the last scan, 3 new findings appeared. The most serious: web-portal can reach every secret in its namespace in 3 steps.';
+  tickClock(); setInterval(tickClock, 30000);
+  bubble('bot', 'Hi Gitanjali. Ask me about any finding or attack path in the latest scan, or pick a suggestion below.');
+  if (window.THREE) { makeTextures(); ensureTopo('topoDash', 'dash'); requestAnimationFrame(loop); }
+  else $('#topoDash').innerHTML = '<div class="card p-8 text-center text-mute">The 3D graph needs three.js, which could not be loaded. Check your connection and reload.</div>';
+  const v = (location.hash || '').replace('#/', ''); go(NAV.some(n => n[0] === v) ? v : 'dashboard');
+  _resolveBoot();
+}
+(document.fonts && document.fonts.ready ? Promise.race([document.fonts.ready, sleep(1500)]) : Promise.resolve()).then(boot);
+</script>
+</body>
+</html>

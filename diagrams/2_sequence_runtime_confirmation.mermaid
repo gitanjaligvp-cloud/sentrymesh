@@ -1,0 +1,54 @@
+sequenceDiagram
+    autonumber
+    participant SRC as Falco or API audit log
+    participant COL as Runtime Collector
+    participant NRM as Normalizer
+    participant DB as SQLite
+    participant COR as Correlation Engine
+    participant LLM as LLM Provider (Ollama)
+    participant ALR as Alerting (webhook)
+    participant UI as Dashboard
+
+    loop continuous
+        SRC->>COL: Raw event (exec, token read, secret read, pod create)
+        COL->>COL: Keep only event types used by rules R6 and R7
+        COL->>NRM: Event with pod UID, namespace, node, event timestamp
+        Note over COL,NRM: Use pod UID not pod name, and event time not arrival time
+        NRM->>DB: INSERT Finding (source = runtime) linked to Asset
+        NRM->>COR: Event stored
+
+        COR->>DB: Find open AttackPaths touching same pod or workload
+        alt no open path
+            COR->>DB: Keep as standalone finding
+        else open path found
+            COR->>DB: Load ordered steps of the path
+            COR->>COR: Is event inside the path time window
+            alt event outside window
+                COR->>DB: Leave evidence level unchanged
+            else event inside window
+                alt matches an ordered later step
+                    COR->>DB: Set evidence level to confirmed
+                else matches the path trigger only
+                    COR->>DB: Set evidence level to corroborated
+                else no match
+                    COR->>DB: Leave evidence level unchanged
+                end
+            end
+
+            opt evidence level increased
+                COR->>COR: Recompute risk score
+                COR->>DB: UPDATE AttackPath
+                COR->>DB: INSERT Alert (escalated)
+                COR->>ALR: Send webhook
+                COR->>LLM: Request updated explanation with new evidence
+                LLM-->>COR: JSON with explanation and cited evidence IDs
+                COR->>COR: Validate cited IDs
+                alt valid
+                    COR->>DB: INSERT LLMExplanation (validated)
+                else invalid, timeout or error
+                    COR->>DB: INSERT LLMExplanation (template fallback)
+                end
+                Note over DB,UI: Dashboard shows the new level on its next poll
+            end
+        end
+    end

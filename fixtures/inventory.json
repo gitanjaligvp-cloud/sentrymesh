@@ -1,0 +1,267 @@
+{
+  "cluster_name": "kind-sentrymesh",
+  "namespaces": [
+    {"name": "default"},
+    {"name": "sentrymesh-demo"},
+    {"name": "kube-system"}
+  ],
+  "nodes": [
+    {"name": "sentrymesh-control-plane", "role": "control-plane"},
+    {"name": "sentrymesh-worker", "role": "worker"}
+  ],
+  "workloads": [
+    {
+      "kind": "Deployment",
+      "name": "web-portal",
+      "namespace": "sentrymesh-demo",
+      "image": "vulnerable-web:1.0",
+      "image_digest": "sha256:web111222333444555666777888999aaabbbcccdddeeefff000111222333444555",
+      "service_account": "web-sa",
+      "node_name": "sentrymesh-worker",
+      "exposure": {
+        "type": "NodePort",
+        "port": 30080,
+        "is_exposed": true
+      },
+      "security_context": {
+        "privileged": false,
+        "allow_privilege_escalation": false
+      },
+      "volumes": [],
+      "pod_template_labels": {
+        "app": "web-portal"
+      }
+    },
+    {
+      "kind": "Deployment",
+      "name": "privileged-daemon",
+      "namespace": "sentrymesh-demo",
+      "image": "sys-agent:0.9",
+      "image_digest": "sha256:sys222333444555666777888999aaabbbcccdddeeefff000111222333444555666",
+      "service_account": "sys-sa",
+      "node_name": "sentrymesh-worker",
+      "exposure": {
+        "type": "ClusterIP",
+        "is_exposed": false
+      },
+      "security_context": {
+        "privileged": true,
+        "allow_privilege_escalation": true
+      },
+      "volumes": [
+        {
+          "name": "docker-sock",
+          "hostPath": "/var/run/docker.sock"
+        }
+      ],
+      "pod_template_labels": {
+        "app": "privileged-daemon"
+      }
+    },
+    {
+      "kind": "Deployment",
+      "name": "ops-worker",
+      "namespace": "sentrymesh-demo",
+      "image": "ops-tool:2.0",
+      "image_digest": "sha256:ops333444555666777888999aaabbbcccdddeeefff000111222333444555666777",
+      "service_account": "admin-sa",
+      "node_name": "sentrymesh-worker",
+      "exposure": {
+        "type": "ClusterIP",
+        "is_exposed": false
+      },
+      "security_context": {
+        "privileged": false,
+        "allow_privilege_escalation": false
+      },
+      "volumes": [],
+      "pod_template_labels": {
+        "app": "ops-worker"
+      }
+    },
+    {
+      "kind": "Deployment",
+      "name": "clean-app",
+      "namespace": "sentrymesh-demo",
+      "image": "clean-nginx:1.25",
+      "image_digest": "sha256:clean444555666777888999aaabbbcccdddeeefff000111222333444555666777888",
+      "service_account": "default",
+      "node_name": "sentrymesh-worker",
+      "exposure": {
+        "type": "ClusterIP",
+        "is_exposed": false
+      },
+      "security_context": {
+        "privileged": false,
+        "allow_privilege_escalation": false
+      },
+      "volumes": [],
+      "pod_template_labels": {
+        "app": "clean-app"
+      }
+    }
+  ],
+  "pods": [
+    {
+      "name": "web-portal-78d6b9f48-a1b2c",
+      "namespace": "sentrymesh-demo",
+      "uid": "pod-uid-web-portal-001",
+      "node_name": "sentrymesh-worker",
+      "labels": {"app": "web-portal", "pod-template-hash": "78d6b9f48"},
+      "owner_references": [
+        {"kind": "ReplicaSet", "name": "web-portal-78d6b9f48"}
+      ],
+      "containers": [
+        {
+          "name": "web-portal",
+          "image": "vulnerable-web:1.0",
+          "image_id": "docker.io/library/vulnerable-web@sha256:web111222333444555666777888999aaabbbcccdddeeefff000111222333444555"
+        }
+      ]
+    },
+    {
+      "name": "privileged-daemon-5df6c4b9-x9y8z",
+      "namespace": "sentrymesh-demo",
+      "uid": "pod-uid-priv-daemon-002",
+      "node_name": "sentrymesh-worker",
+      "labels": {"app": "privileged-daemon", "pod-template-hash": "5df6c4b9"},
+      "owner_references": [
+        {"kind": "ReplicaSet", "name": "privileged-daemon-5df6c4b9"}
+      ],
+      "containers": [
+        {
+          "name": "sys-agent",
+          "image": "sys-agent:0.9",
+          "image_id": "docker.io/library/sys-agent@sha256:sys222333444555666777888999aaabbbcccdddeeefff000111222333444555666"
+        }
+      ]
+    },
+    {
+      "name": "ops-worker-69ab3d7c-k3j2h",
+      "namespace": "sentrymesh-demo",
+      "uid": "pod-uid-ops-worker-003",
+      "node_name": "sentrymesh-worker",
+      "labels": {"app": "ops-worker", "pod-template-hash": "69ab3d7c"},
+      "owner_references": [
+        {"kind": "ReplicaSet", "name": "ops-worker-69ab3d7c"}
+      ],
+      "containers": [
+        {
+          "name": "ops-tool",
+          "image": "ops-tool:2.0",
+          "image_id": "docker.io/library/ops-tool@sha256:ops333444555666777888999aaabbbcccdddeeefff000111222333444555666777"
+        }
+      ]
+    },
+    {
+      "name": "clean-app-42cc1e8a-m4n5p",
+      "namespace": "sentrymesh-demo",
+      "uid": "pod-uid-clean-app-004",
+      "node_name": "sentrymesh-worker",
+      "labels": {"app": "clean-app", "pod-template-hash": "42cc1e8a"},
+      "owner_references": [
+        {"kind": "ReplicaSet", "name": "clean-app-42cc1e8a"}
+      ],
+      "containers": [
+        {
+          "name": "clean-nginx",
+          "image": "clean-nginx:1.25",
+          "image_id": "docker.io/library/clean-nginx@sha256:clean444555666777888999aaabbbcccdddeeefff000111222333444555666777888"
+        }
+      ]
+    }
+  ],
+  "replica_sets": [
+    {
+      "name": "web-portal-78d6b9f48",
+      "namespace": "sentrymesh-demo",
+      "owner_references": [{"kind": "Deployment", "name": "web-portal"}]
+    },
+    {
+      "name": "privileged-daemon-5df6c4b9",
+      "namespace": "sentrymesh-demo",
+      "owner_references": [{"kind": "Deployment", "name": "privileged-daemon"}]
+    },
+    {
+      "name": "ops-worker-69ab3d7c",
+      "namespace": "sentrymesh-demo",
+      "owner_references": [{"kind": "Deployment", "name": "ops-worker"}]
+    },
+    {
+      "name": "clean-app-42cc1e8a",
+      "namespace": "sentrymesh-demo",
+      "owner_references": [{"kind": "Deployment", "name": "clean-app"}]
+    }
+  ],
+  "service_accounts": [
+    {"name": "web-sa", "namespace": "sentrymesh-demo"},
+    {"name": "sys-sa", "namespace": "sentrymesh-demo"},
+    {"name": "admin-sa", "namespace": "sentrymesh-demo"},
+    {"name": "default", "namespace": "sentrymesh-demo"}
+  ],
+  "roles": [
+    {
+      "name": "secret-reader-role",
+      "namespace": "sentrymesh-demo",
+      "kind": "Role",
+      "rules": [
+        {
+          "apiGroups": [""],
+          "resources": ["secrets"],
+          "verbs": ["get", "list"]
+        },
+        {
+          "apiGroups": [""],
+          "resources": ["pods"],
+          "verbs": ["create"]
+        }
+      ]
+    },
+    {
+      "name": "cluster-admin",
+      "namespace": null,
+      "kind": "ClusterRole",
+      "rules": [
+        {
+          "apiGroups": ["*"],
+          "resources": ["*"],
+          "verbs": ["*"]
+        }
+      ]
+    }
+  ],
+  "role_bindings": [
+    {
+      "name": "web-sa-secret-binding",
+      "namespace": "sentrymesh-demo",
+      "kind": "RoleBinding",
+      "role_ref": {
+        "kind": "Role",
+        "name": "secret-reader-role"
+      },
+      "subjects": [
+        {
+          "kind": "ServiceAccount",
+          "name": "web-sa",
+          "namespace": "sentrymesh-demo"
+        }
+      ]
+    },
+    {
+      "name": "ops-cluster-admin-binding",
+      "namespace": null,
+      "kind": "ClusterRoleBinding",
+      "role_ref": {
+        "kind": "ClusterRole",
+        "name": "cluster-admin"
+      },
+      "subjects": [
+        {
+          "kind": "ServiceAccount",
+          "name": "admin-sa",
+          "namespace": "sentrymesh-demo"
+        }
+      ]
+    }
+  ]
+}

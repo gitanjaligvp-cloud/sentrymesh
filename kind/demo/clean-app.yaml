@@ -1,0 +1,15 @@
+# Negative control: minimal image, unprivileged, not exposed, default service account.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: clean-app, namespace: sentrymesh-demo}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: clean-app}}
+  template:
+    metadata: {labels: {app: clean-app}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: clean-app
+          image: registry.k8s.io/pause:3.9
+          securityContext: {allowPrivilegeEscalation: false, runAsNonRoot: true, runAsUser: 65532, readOnlyRootFilesystem: true, capabilities: {drop: ["ALL"]}}

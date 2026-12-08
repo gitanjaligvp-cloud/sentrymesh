@@ -1,0 +1,63 @@
+flowchart TD
+    S([Start: scan requested]) --> V["Validate session and role"]
+    V --> AU{"Authorised?"}
+    AU -- No --> R401["Return 401 or 403"] --> FIN([End])
+    AU -- Yes --> JOB["Create ScanJob as queued and return job_id"]
+    JOB --> RUN["Mark ScanJob running"]
+    RUN --> FORK{{"Fork: run scanners in parallel"}}
+
+    FORK --> T1["Trivy: list running image digests"]
+    T1 --> T2["Trivy: scan each image"]
+    T2 --> T3{"Trivy succeeded?"}
+    T3 -- No --> T4["Record Trivy error"]
+    T3 -- Yes --> T5["Keep vulnerability report"]
+
+    FORK --> K1["Kubescape: scan cluster controls"]
+    K1 --> K2{"Kubescape succeeded?"}
+    K2 -- No --> K3["Record Kubescape error"]
+    K2 -- Yes --> K4["Keep control results"]
+
+    T4 --> JOIN{{"Join: wait for both or timeout"}}
+    T5 --> JOIN
+    K3 --> JOIN
+    K4 --> JOIN
+
+    JOIN --> BOTH{"Both failed?"}
+    BOTH -- Yes --> FAILED["Mark ScanJob failed"] --> DASH
+    BOTH -- No --> NORM["Normalize into Finding schema"]
+    NORM --> RES["Resolve image digest to running workload Asset"]
+    RES --> DED["Deduplicate overlapping CVE findings"]
+    DED --> SAVE["Store Assets and Findings"]
+    SAVE --> GRAPH["Update graph: Image, Workload, ServiceAccount, Role, Namespace, Node"]
+    GRAPH --> RULES["Apply rules R1 to R7"]
+    RULES --> MATCH{"Any rule matched?"}
+
+    MATCH -- No --> CRIT{"Critical standalone finding?"}
+    CRIT -- No --> STORE["Store standalone finding"] --> DONE
+    CRIT -- Yes --> SMAP["Map technique ID from lookup table"]
+    SMAP --> SALERT["Raise alert with template explanation"]
+    SALERT --> SLLM["Request LLM explanation, validate, fall back to template"]
+    SLLM --> DONE
+
+    MATCH -- Yes --> FORM["Form attack path from matched nodes and edges"]
+    FORM --> EVID["Look up runtime events for same workload in time window"]
+    EVID --> LEVEL["Set evidence level: potential, corroborated or confirmed"]
+    LEVEL --> SCORE["Compute risk score from documented formula"]
+    SCORE --> MAP["Map ATT&CK technique IDs from fixed table"]
+    MAP --> FP{"Same fingerprint already stored and unchanged?"}
+    FP -- Yes --> TOUCH["Update timestamp only, no new alert"] --> DONE
+    FP -- No --> PSAVE["Save path, edges and techniques"]
+    PSAVE --> TH{"Score at or above threshold?"}
+    TH -- No --> LOW["Log as low-risk path"] --> DONE
+    TH -- Yes --> ALERT["Raise alert with template explanation"]
+    ALERT --> HOOK["Send webhook"]
+    HOOK --> LLMREQ["Send structured path JSON to LLM"]
+    LLMREQ --> VALID{"Output valid? All cited IDs exist in input"}
+    VALID -- Yes --> LSAVE["Store validated explanation"] --> DONE
+    VALID -- No --> RETRY{"Retry already used?"}
+    RETRY -- No --> LLMREQ
+    RETRY -- Yes --> FALL["Store template fallback explanation"] --> DONE
+
+    DONE(("merge")) --> UPD["Set ScanJob completed or partial"]
+    UPD --> DASH["Dashboard picks up results on next poll"]
+    DASH --> FIN

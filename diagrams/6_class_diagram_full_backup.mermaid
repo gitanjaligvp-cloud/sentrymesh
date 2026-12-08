@@ -1,0 +1,611 @@
+classDiagram
+    direction TB
+
+    %% ===== Enumerations =====
+    class ScanStatus {
+        <<enumeration>>
+        QUEUED
+        RUNNING
+        COMPLETED
+        PARTIAL
+        FAILED
+    }
+    class AssetType {
+        <<enumeration>>
+        IMAGE
+        WORKLOAD
+        SERVICE_ACCOUNT
+        ROLE
+        NAMESPACE
+        NODE
+    }
+    class FindingSource {
+        <<enumeration>>
+        TRIVY
+        KUBESCAPE
+        RUNTIME
+    }
+    class Severity {
+        <<enumeration>>
+        LOW
+        MEDIUM
+        HIGH
+        CRITICAL
+    }
+    class EvidenceLevel {
+        <<enumeration>>
+        POTENTIAL
+        CORROBORATED
+        CONFIRMED
+    }
+    class PathStatus {
+        <<enumeration>>
+        OPEN
+        RESOLVED
+        SUPPRESSED
+    }
+    class ValidationStatus {
+        <<enumeration>>
+        VALID
+        INVALID
+        ERROR
+    }
+    class RuleType {
+        <<enumeration>>
+        STATIC
+        RUNTIME
+    }
+    class UserRole {
+        <<enumeration>>
+        ADMIN
+        ANALYST
+    }
+
+    %% ===== Domain entities =====
+    class User {
+        -uuid id
+        -string email
+        -string passwordHash
+        -UserRole role
+        -timestamp createdAt
+        +verifyPassword(string plain) bool
+        +hasRole(UserRole role) bool
+    }
+    class Session {
+        -uuid id
+        -uuid userId
+        -string tokenHash
+        -timestamp createdAt
+        -timestamp expiresAt
+        +isExpired(timestamp now) bool
+    }
+    class ScanJob {
+        -uuid id
+        -uuid triggeredBy
+        -string jobType
+        -ScanStatus status
+        -timestamp startedAt
+        -timestamp finishedAt
+        +markRunning()
+        +markCompleted()
+        +markPartial()
+        +markFailed(string reason)
+    }
+    class ScannerRun {
+        -uuid id
+        -uuid scanJobId
+        -string scanner
+        -ScanStatus status
+        -string errorMessage
+        -timestamp startedAt
+        -timestamp finishedAt
+        +succeeded() bool
+    }
+    class Asset {
+        -uuid id
+        -AssetType assetType
+        -string name
+        -string namespace
+        -string clusterRef
+        -string k8sUid
+        -string imageDigest
+        -timestamp firstSeen
+        -timestamp lastSeen
+        +touch(timestamp now)
+        +joinKey() string
+    }
+    class Finding {
+        -uuid id
+        -uuid scanJobId
+        -uuid assetId
+        -FindingSource source
+        -string findingType
+        -Severity severity
+        -float rawScore
+        -json detail
+        -string podUid
+        -timestamp eventTime
+        -timestamp detectedAt
+        +isRuntime() bool
+        +isCritical() bool
+    }
+    class GraphNode {
+        -uuid id
+        -uuid assetId
+        -uuid findingId
+        -string nodeType
+    }
+    class GraphEdge {
+        -uuid id
+        -uuid sourceNodeId
+        -uuid targetNodeId
+        -uuid ruleId
+        -string relationType
+        -float confidence
+    }
+    class AttackPath {
+        -uuid id
+        -uuid ruleId
+        -uuid primaryAssetId
+        -string fingerprint
+        -EvidenceLevel evidenceLevel
+        -float riskScore
+        -json scoreBreakdown
+        -PathStatus status
+        -timestamp createdAt
+        -timestamp updatedAt
+        +orderedSteps() List~AttackPathStep~
+        +upgradeEvidence(EvidenceLevel level) bool
+        +touch(timestamp now)
+        +close()
+    }
+    class AttackPathStep {
+        -uuid attackPathId
+        -uuid graphEdgeId
+        -int stepOrder
+    }
+    class Technique {
+        -string id
+        -string name
+        -string tactic
+        -string matrix
+    }
+    class Alert {
+        -uuid id
+        -uuid attackPathId
+        -uuid findingId
+        -uuid acknowledgedBy
+        -Severity severity
+        -string message
+        -string channel
+        -string deliveryStatus
+        -bool acknowledged
+        -timestamp createdAt
+        +acknowledge(uuid userId)
+        +markDelivered()
+        +markDeliveryFailed(string reason)
+    }
+    class LLMExplanation {
+        -uuid id
+        -uuid attackPathId
+        -uuid findingId
+        -string modelName
+        -string promptUsed
+        -string explanationText
+        -List~string~ citedEvidenceIds
+        -ValidationStatus validationStatus
+        -bool isFallback
+        -timestamp generatedAt
+    }
+
+    %% ===== API and authentication =====
+    class ApiController {
+        -AuthService authService
+        -ScanOrchestrator orchestrator
+        -PathRepository pathRepo
+        -JobRepository jobRepo
+        -AlertRepository alertRepo
+        +postScan(string token) uuid
+        +getScan(string token, uuid jobId) ScanJob
+        +getPaths(string token, PathFilter filter) List~AttackPath~
+        +getPathDetail(string token, uuid pathId) PathDetail
+        +getAlerts(string token) List~Alert~
+        +acknowledgeAlert(string token, uuid alertId)
+        +login(string email, string password) string
+        +logout(string token)
+    }
+    class AuthService {
+        -UserRepository userRepo
+        -int sessionTtlMinutes
+        +login(string email, string password) Session
+        +logout(string token)
+        +validateSession(string token) User
+        +authorise(User user, string action) bool
+        -hashToken(string token) string
+    }
+
+    %% ===== Orchestration and scanners =====
+    class ScanOrchestrator {
+        -List~Scanner~ scanners
+        -Normalizer normalizer
+        -JobRepository jobRepo
+        -int scannerTimeoutSeconds
+        +enqueue(uuid jobId)
+        +run(uuid jobId)
+        -runScannersInParallel(uuid jobId) List~ScannerResult~
+        -finalizeStatus(List~ScannerResult~ results) ScanStatus
+    }
+    class Scanner {
+        <<interface>>
+        +name() string
+        +scan(ScanTarget target) RawReport
+    }
+    class TrivyScanner {
+        -string binaryPath
+        +name() string
+        +scan(ScanTarget target) RawReport
+        -listRunningImageDigests() List~string~
+        -runTrivy(string digest) json
+    }
+    class KubescapeScanner {
+        -string binaryPath
+        -string frameworkName
+        +name() string
+        +scan(ScanTarget target) RawReport
+        -runKubescape() json
+    }
+    class ScanTarget {
+        -string clusterRef
+        -List~string~ namespaces
+    }
+    class RawReport {
+        -string scanner
+        -json payload
+        -timestamp collectedAt
+    }
+    class ScannerResult {
+        -string scanner
+        -bool success
+        -RawReport report
+        -string error
+    }
+
+    %% ===== Runtime collection =====
+    class EventSource {
+        <<interface>>
+        +start()
+        +stop()
+        +nextEvent() RawEvent
+    }
+    class FalcoSource {
+        -string socketPath
+        +start()
+        +stop()
+        +nextEvent() RawEvent
+    }
+    class AuditLogSource {
+        -string logPath
+        +start()
+        +stop()
+        +nextEvent() RawEvent
+    }
+    class RawEvent {
+        -string eventType
+        -string podUid
+        -string namespace
+        -string node
+        -timestamp eventTime
+        -json payload
+    }
+    class RuntimeCollector {
+        -EventSource source
+        -Normalizer normalizer
+        -Set~string~ relevantEventTypes
+        +run()
+        +ingest(RawEvent event)
+        -isRelevant(RawEvent event) bool
+    }
+
+    %% ===== Normalization =====
+    class Normalizer {
+        -AssetResolver resolver
+        -FindingRepository findingRepo
+        -CorrelationEngine engine
+        +normalize(RawReport report) List~Finding~
+        +normalizeEvent(RawEvent event) Finding
+        +deduplicate(List~Finding~ findings) List~Finding~
+        +persistAndNotify(uuid scanJobId, List~Finding~ findings)
+    }
+    class AssetResolver {
+        -FindingRepository findingRepo
+        +resolveByDigest(string digest) Asset
+        +resolveByPod(string podUid) Asset
+        +upsertAsset(Asset asset) Asset
+    }
+
+    %% ===== Graph =====
+    class GraphService {
+        -Graph graph
+        -GraphRepository graphRepo
+        +load() Graph
+        +upsertFindings(List~Finding~ findings)
+        +addEdge(GraphNode source, GraphNode target, string relation, uuid ruleId)
+        +neighbours(GraphNode node) List~GraphNode~
+        +findNodes(AssetType type) List~GraphNode~
+        +persist()
+    }
+
+    %% ===== Correlation =====
+    class CorrelationEngine {
+        -GraphService graphService
+        -List~Rule~ rules
+        -EvidenceEvaluator evidenceEvaluator
+        -RiskScorer scorer
+        -MitreMapper mapper
+        -PathRepository pathRepo
+        -AlertService alertService
+        -ExplanationService explanationService
+        -float alertThreshold
+        +correlate(uuid scanJobId)
+        +onRuntimeEvent(Finding event)
+        +handleStandaloneCritical(Finding finding)
+        -buildPath(PathMatch match) AttackPath
+        -fingerprint(AttackPath path) string
+        -isUnchanged(AttackPath existing, AttackPath candidate) bool
+    }
+    class Rule {
+        <<interface>>
+        +code() string
+        +name() string
+        +ruleType() RuleType
+        +match(Graph graph) List~PathMatch~
+    }
+    class StaticRule {
+        -string ruleCode
+        -json patternDefinition
+        +code() string
+        +name() string
+        +ruleType() RuleType
+        +match(Graph graph) List~PathMatch~
+    }
+    class RuntimeRule {
+        -string ruleCode
+        -json patternDefinition
+        -int windowSeconds
+        +code() string
+        +name() string
+        +ruleType() RuleType
+        +match(Graph graph) List~PathMatch~
+        +matchesStep(Finding event, AttackPath path) StepMatch
+    }
+    class PathMatch {
+        -string ruleCode
+        -List~GraphNode~ nodes
+        -List~GraphEdge~ edges
+        -uuid primaryAssetId
+    }
+    class StepMatch {
+        -bool matched
+        -bool isTriggerOnly
+        -int matchedStepOrder
+    }
+    class EvidenceEvaluator {
+        -FindingRepository findingRepo
+        -int defaultWindowSeconds
+        +evaluate(AttackPath path) EvidenceLevel
+        +evaluateEvent(AttackPath path, Finding event) EvidenceLevel
+        -eventsInWindow(Asset asset, int seconds) List~Finding~
+    }
+    class RiskScorer {
+        -float wExploitability
+        -float wPrivilege
+        -float wExposure
+        -float wEvidence
+        +score(AttackPath path) float
+        +breakdown(AttackPath path) ScoreBreakdown
+    }
+    class ScoreBreakdown {
+        -float exploitability
+        -float privilegeGained
+        -float exposure
+        -float evidence
+        -float total
+        +toJson() json
+    }
+    class MitreMapper {
+        -Map~string~ ruleToTechniques
+        +loadTable(string path)
+        +map(string ruleCode) List~Technique~
+        +techniqueById(string id) Technique
+    }
+
+    %% ===== Explanation =====
+    class ExplanationService {
+        -PromptBuilder promptBuilder
+        -ExplanationValidator validator
+        -TemplateExplainer templates
+        -LlmProvider provider
+        -ExplanationRepository explanationRepo
+        -int maxRetries
+        +explain(AttackPath path) LLMExplanation
+        +explainFinding(Finding finding) LLMExplanation
+        -callWithRetry(string prompt) string
+    }
+    class PromptBuilder {
+        +buildForPath(AttackPath path) string
+        +buildForFinding(Finding finding) string
+        +anonymise(string text) string
+    }
+    class ExplanationValidator {
+        +validate(string output, PromptInput input) ValidationStatus
+        +extractCitedIds(string output) List~string~
+        -allIdsExist(List~string~ ids, PromptInput input) bool
+    }
+    class TemplateExplainer {
+        +explainPath(AttackPath path) string
+        +explainFinding(Finding finding) string
+    }
+    class LlmProvider {
+        <<interface>>
+        +modelName() string
+        +generate(string prompt) string
+    }
+    class OllamaProvider {
+        -string baseUrl
+        -string model
+        -int timeoutSeconds
+        +modelName() string
+        +generate(string prompt) string
+    }
+    class FreeApiProvider {
+        -string endpoint
+        -string model
+        -int timeoutSeconds
+        +modelName() string
+        +generate(string prompt) string
+    }
+
+    %% ===== Alerting =====
+    class AlertService {
+        -AlertRepository alertRepo
+        -WebhookClient webhook
+        +raiseForPath(AttackPath path) Alert
+        +raiseStandalone(Finding finding) Alert
+        +deliver(Alert alert)
+        -buildMessage(AttackPath path) string
+    }
+    class WebhookClient {
+        -string url
+        -int timeoutSeconds
+        +send(Alert alert) bool
+    }
+
+    %% ===== Repositories =====
+    class JobRepository {
+        +createJob(uuid userId) ScanJob
+        +updateStatus(uuid jobId, ScanStatus status)
+        +saveScannerRun(ScannerRun run)
+        +getJob(uuid jobId) ScanJob
+    }
+    class FindingRepository {
+        +saveFindings(List~Finding~ findings)
+        +findRuntimeEvents(uuid assetId, int seconds) List~Finding~
+        +findByAsset(uuid assetId) List~Finding~
+        +upsertAsset(Asset asset) Asset
+    }
+    class GraphRepository {
+        +saveNodes(List~GraphNode~ nodes)
+        +saveEdges(List~GraphEdge~ edges)
+        +loadAll() Graph
+    }
+    class PathRepository {
+        +findByFingerprint(string fp) AttackPath
+        +savePath(AttackPath path)
+        +updatePath(AttackPath path)
+        +findOpenByAsset(uuid assetId) List~AttackPath~
+        +query(PathFilter filter) List~AttackPath~
+    }
+    class AlertRepository {
+        +saveAlert(Alert alert)
+        +listAlerts() List~Alert~
+        +acknowledge(uuid alertId, uuid userId)
+    }
+    class ExplanationRepository {
+        +saveExplanation(LLMExplanation explanation)
+        +findByPath(uuid pathId) LLMExplanation
+    }
+    class UserRepository {
+        +findByEmail(string email) User
+        +saveSession(Session session)
+        +findSession(string tokenHash) Session
+        +deleteSession(string tokenHash)
+    }
+
+    %% ===== Relationships: API =====
+    ApiController --> AuthService : authenticates
+    ApiController --> ScanOrchestrator : enqueues scans
+    ApiController --> PathRepository : reads paths
+    ApiController --> JobRepository : reads jobs
+    ApiController --> AlertRepository : reads alerts
+    AuthService --> UserRepository : uses
+    User "1" --> "0..*" Session : has
+    User "1" --> "0..*" ScanJob : triggers
+
+    %% ===== Relationships: scanning =====
+    ScanOrchestrator --> Scanner : runs in parallel
+    TrivyScanner ..|> Scanner
+    KubescapeScanner ..|> Scanner
+    Scanner ..> RawReport : produces
+    ScanOrchestrator --> ScannerResult : collects
+    ScanOrchestrator --> Normalizer : passes reports
+    ScanOrchestrator --> JobRepository : updates status
+    ScanJob "1" *-- "1..*" ScannerRun : consists of
+    ScanJob "1" --> "0..*" Finding : produces
+
+    %% ===== Relationships: runtime =====
+    FalcoSource ..|> EventSource
+    AuditLogSource ..|> EventSource
+    RuntimeCollector --> EventSource : reads
+    EventSource ..> RawEvent : emits
+    RuntimeCollector --> Normalizer : passes events
+
+    %% ===== Relationships: normalization and graph =====
+    Normalizer --> AssetResolver : uses
+    Normalizer --> FindingRepository : stores
+    Normalizer --> CorrelationEngine : notifies
+    AssetResolver --> FindingRepository : upserts assets
+    Asset "1" --> "0..*" Finding : has
+    CorrelationEngine --> GraphService : uses
+    GraphService --> GraphRepository : persists
+    GraphNode "1" --> "0..*" GraphEdge : source of
+    Asset "1" --> "0..*" GraphNode : represented by
+    Finding "1" --> "0..*" GraphNode : represented by
+
+    %% ===== Relationships: correlation =====
+    CorrelationEngine --> Rule : applies
+    StaticRule ..|> Rule
+    RuntimeRule ..|> Rule
+    Rule ..> PathMatch : returns
+    RuntimeRule ..> StepMatch : returns
+    CorrelationEngine --> EvidenceEvaluator : uses
+    CorrelationEngine --> RiskScorer : uses
+    CorrelationEngine --> MitreMapper : uses
+    CorrelationEngine --> PathRepository : stores paths
+    CorrelationEngine --> AlertService : triggers alerts
+    CorrelationEngine --> ExplanationService : requests explanations
+    EvidenceEvaluator --> FindingRepository : reads runtime events
+    EvidenceEvaluator ..> EvidenceLevel : returns
+    RiskScorer ..> ScoreBreakdown : returns
+    MitreMapper ..> Technique : returns
+
+    %% ===== Relationships: path model =====
+    AttackPath "1" *-- "1..*" AttackPathStep : ordered steps
+    AttackPathStep "*" --> "1" GraphEdge : uses
+    AttackPath "*" --> "1..*" Technique : labelled with
+    AttackPath --> EvidenceLevel
+    AttackPath --> PathStatus
+    AttackPath --> ScoreBreakdown : score detail
+    AttackPath "1" --> "0..*" Alert : raises
+    AttackPath "1" --> "0..*" LLMExplanation : explained by
+    Finding "1" --> "0..*" Alert : may raise
+    Finding "1" --> "0..*" LLMExplanation : may be explained by
+
+    %% ===== Relationships: explanation and alerting =====
+    ExplanationService --> PromptBuilder : uses
+    ExplanationService --> ExplanationValidator : uses
+    ExplanationService --> TemplateExplainer : falls back to
+    ExplanationService --> LlmProvider : calls
+    ExplanationService --> ExplanationRepository : stores
+    OllamaProvider ..|> LlmProvider
+    FreeApiProvider ..|> LlmProvider
+    AlertService --> AlertRepository : stores
+    AlertService --> WebhookClient : delivers via
+
+    %% ===== Relationships: enums used by entities =====
+    ScanJob --> ScanStatus
+    Finding --> FindingSource
+    Finding --> Severity
+    Asset --> AssetType
+    LLMExplanation --> ValidationStatus
+    Rule ..> RuleType
+    User --> UserRole
